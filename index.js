@@ -56,7 +56,7 @@ import { createLedger, promptTokens, report, ticketUsage, todayByBot, usageRow }
 import { createSlots, createTickets, parkedOf, REPORT_STATUSES, sessionIdOf, stageOf } from './lib/tickets.mjs';
 import { clampNeedTitle, createNeeds, MAX_AFTER, MAX_DESCRIPTION, NEED_ID_RE, needStatus } from './lib/needs.mjs';
 import { CARD_REF_RE, createProjects, PROJECT_ID_RE } from './lib/projects.mjs';
-import { assignmentText, clip, discussionNoteText, failedNoticeText, followUpNoticeText, NEWS_MESSAGES, nudgeText, panelHeaderText, PREVIEW_CHARS, readResource, recoveryNoteText, reminderText, reportRelayText, retryText, shownNoticeText, stalledNoticeText, threadNewsText, ticketScope } from './lib/cards.mjs';
+import { assignmentText, clip, discussionNoteText, failedNoticeText, followUpNoticeText, NEWS_MESSAGES, nudgeText, openTasksText, panelHeaderText, PREVIEW_CHARS, readResource, recoveryNoteText, reminderText, reportRelayText, retryText, shownNoticeText, stalledNoticeText, threadNewsText, ticketScope } from './lib/cards.mjs';
 import { checkTickets, isEmptyResponse, isTransient, requesterReminders, retryDelay } from './lib/watchdog.mjs';
 import { isLiveSubscriber, isPanelThread, isTopicThread, panelThreadKey, panelTopicOf, parseThreadKey, threadLabel, toThreadKey } from './lib/threads.mjs';
 import { cleanDay, createMemory, dreamBotPrompt, dreamSquadPrompt, dreamTeamPrompt, isProjectScope, KINDS as MEMORY_KINDS, languageOf, looksSecret, parseJsonReply, reflectionPrompt, searchTickets, squadOf, squadScope } from './lib/memory.mjs';
@@ -3312,6 +3312,28 @@ export function apply(ctx, config, deps = {}) {
     return n;
   }
 
+  /** Sub-tasks of a ticket still working (or waiting for a slot): it waits for their reports. */
+  const childrenAtWork = (t) => tickets.children(t.id).filter((c) => ['working', 'queued'].includes(stageOf(c))).length;
+
+  /**
+   * What an open ticket's conversation does right now (`RunState` in lib/cards.mjs), for the bots that
+   * look (`bot_list`, `bot_recall`): its stage stays `working` when the conversation stopped without a
+   * report. undefined for a ticket that has ended or is queued (its stage says so).
+   */
+  async function runStateOf(t) {
+    if (!t?.sessionId || t.ended) return undefined;
+    const at = Math.max(Number(t.lastEventAt) || 0, Number(t.startedAt) || 0) || undefined;
+    const asked = [...asks.values()].filter((a) => a.sessionId === t.sessionId);
+    // A question past its timed wait (`continued`) holds nothing up: the turn goes on without the answer.
+    if (asked.some((a) => !a.continued)) return { state: 'waiting_person', at };
+    if (agentStatusOf(t.sessionId) === 'running') return { state: 'running', at };
+    if (stageOf(t) === 'queued') return undefined;
+    if (retryTimers.has(t.id)) return { state: 'retrying', at };
+    if ((await backgroundOf(t.sessionId)) > 0) return { state: 'background', at };
+    if (childrenAtWork(t) > 0) return { state: 'waiting_subtasks', at };
+    return { state: asked.length ? 'waiting_person' : 'idle', at };
+  }
+
   /** The time a bot's home last spoke to a person (a reply in the timeline), for reminders. */
   function lastReplyAt(botId) {
     const rows = store.messages({ bot: botId, limit: 2000 });
@@ -3332,8 +3354,7 @@ export function apply(ctx, config, deps = {}) {
       if (stage !== 'working' || askingIn(t.sessionId)) continue;
       const status = agentStatusOf(t.sessionId);
       // A sub-task still working (or waiting for a slot) is this ticket's background work too: it waits for its report.
-      const children = tickets.children(t.id).filter((c) => ['working', 'queued'].includes(stageOf(c))).length;
-      items.push({ ticket: t, stage, agentStatus: status, backgroundJobs: status === 'idle' ? children + (t.sessionId ? await backgroundOf(t.sessionId) : 0) : 0 });
+      items.push({ ticket: t, stage, agentStatus: status, backgroundJobs: status === 'idle' ? childrenAtWork(t) + (t.sessionId ? await backgroundOf(t.sessionId) : 0) : 0 });
     }
     for (const action of checkTickets(items, { stallMinutes }, now)) {
       const t = tickets.get(action.ticketId);
@@ -5006,7 +5027,7 @@ export function apply(ctx, config, deps = {}) {
   const tools = [
     defineTool({
       name: 'bot_list',
-      description: "List the user's bots: handle, name, role, team, status, bio, skills, apps and scheduled tasks. Use it before delegating to find the right bot.",
+      description: "List the user's bots: handle, name, role, team, status (of the bot's own conversation), open tasks (each works in a conversation of its own: how many are running, waiting or idle), bio, skills, apps and scheduled tasks. Use it before delegating to find the right bot.",
       parameters: {},
       output: { schema: anyValue, render: (_a, v) => text(v.text), presentationMeta: (_a, v) => lossless({ bots: v.bots }) },
       isConcurrencySafe: () => true,
@@ -5018,16 +5039,16 @@ export function apply(ctx, config, deps = {}) {
         } catch {
           tasks = [];
         }
-        const lines = bots.map((b) => {
+        const lines = await Promise.all(bots.map(async (b) => {
           const sk = b.skills.filter((s) => s.enabled).map((s) => s.name);
           const ap = appsOf(b).map((a) => a.name);
           const ts = tasks.filter((t) => t.botId === b.id).map((t) => `${t.title} (${t.describe}${t.status !== 'active' ? `, ${t.status}` : ''})`);
-          const open = tickets.list({ botId: b.id, open: true }).length;
+          const open = openTasksText(await Promise.all(tickets.list({ botId: b.id, open: true }).map(async (t) => ({ stage: stageOf(t), run: await runStateOf(t) }))), nowMs());
           // Its team (0.16), by id and name, as bot_create and bot_update take it.
           const team = b.team && b.role !== 'primary' ? teamsHere().find((x) => x.id === b.team) : undefined;
           const on = team ? `, team ${team.id} (${team.name.en})${b.lead ? ', lead' : ''}` : '';
-          return [`${card(b)} [${botStatus(b)}${on}${open ? `, ${open} open task${open === 1 ? '' : 's'}` : ''}]${b.bio ? `: ${b.bio}` : ''}`, sk.length ? `  skills: ${sk.join(', ')}` : '', ap.length ? `  apps: ${ap.join(', ')}` : '', ts.length ? `  scheduled: ${ts.join('; ')}` : ''].filter(Boolean).join('\n');
-        });
+          return [`${card(b)} [${botStatus(b)}${open ? ' in its own conversation' : ''}${on}${open ? `, ${open}` : ''}]${b.bio ? `: ${b.bio}` : ''}`, sk.length ? `  skills: ${sk.join(', ')}` : '', ap.length ? `  apps: ${ap.join(', ')}` : '', ts.length ? `  scheduled: ${ts.join('; ')}` : ''].filter(Boolean).join('\n');
+        }));
         return { ok: true, text: lines.length ? lines.join('\n') : 'No bots yet.', bots: bots.map(face) };
       },
     }),
@@ -5387,7 +5408,7 @@ export function apply(ctx, config, deps = {}) {
     defineTool({
       name: 'bot_recall',
       description:
-        'Read tasks (tickets) and chat threads by reference instead of guessing: `tickets` (a page of them, open ones first), `ticket/<id>` (its card), `ticket/<id>/text` (what was asked), `ticket/<id>/source` (the chat message it came from and its chat context), `ticket/<id>/reports`, `ticket/<id>/transcript` (its conversation), `thread/<key>` (a chat thread: its tasks and latest messages), `bot/<handle>` (that bot\'s tasks). Every id on a card can be read this way; long text comes in pages (`offset`). From a task conversation you can read that task, its parent and sub-tasks, its threads, and the other tasks asked in the same chat (by a paired person, in a group).',
+        'Read tasks (tickets) and chat threads by reference instead of guessing: `tickets` (a page of them, open ones first), `ticket/<id>` (its card), `ticket/<id>/text` (what was asked), `ticket/<id>/source` (the chat message it came from and its chat context), `ticket/<id>/reports`, `ticket/<id>/transcript` (its conversation), `thread/<key>` (a chat thread: its tasks and latest messages), `bot/<handle>` (that bot\'s tasks). Every id on a card can be read this way; long text comes in pages (`offset`). An open task\'s `stage` says how far it got, its `run_state` what its conversation does right now: `running`, `background` (a command or sub-agent it started still runs), `waiting_subtasks`, `waiting_person`, `retrying`, or `idle`: nothing is running, whatever the stage says (`last_activity_at`: since when). From a task conversation you can read that task, its parent and sub-tasks, its threads, and the other tasks asked in the same chat (by a paired person, in a group).',
       parameters: {
         ref: { type: 'string', required: true, description: 'tickets, ticket/<id>, ticket/<id>/text, ticket/<id>/source, ticket/<id>/reports, ticket/<id>/transcript, thread/<key>, bot/<handle>, needs or need/<id> (or need/OPC-12, a card on the board).' },
         offset: { type: 'number', description: 'Where the next page starts: the `next_offset` of the last one.' },
@@ -5415,6 +5436,7 @@ export function apply(ctx, config, deps = {}) {
           bots: store.list(),
           stageOf,
           waitingFor: (t) => waitingFor(t),
+          runOf: runStateOf,
           transcript: (t) => transcriptOf(t),
           offset: args.offset,
           now: nowMs(),

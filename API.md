@@ -1107,8 +1107,13 @@ handle, avatar, role }`).
 
 ### Bots
 
-- `bot_list {}` — the bots: handle, name, role, team (`, team <id> (<name>)[, lead]`), status, bio, skills, apps and
-  scheduled tasks.
+- `bot_list {}` — the bots: handle, name, role, team (`, team <id> (<name>)[, lead]`), status, open tasks, bio,
+  skills, apps and scheduled tasks. The status (`running`, `idle`, `offline`) is that of the bot's own conversation;
+  its open tasks work in conversations of their own and are counted by what those do now
+  ([Run state](#run-state)):
+  `@forge — Forge [idle in its own conversation, 2 open tasks: 1 running, 1 idle for 12 min]: Engineer`.
+  A task that is `queued`, `stalled`, or whose last report is an unanswered `question` or `blocked` is counted as that
+  unless it is running.
 - `bot_create { name, handle?, bio?, persona?, initials?, color?, avatar_prompt?, avatar_file?, skills?, team?, model?, capabilities? }` —
   `skills: { name, description?, content? }[]`; `team`: an id or name, as `bot_list` shows them.
   `model` takes `provider::model` using the IDs of one entry in `GET catalog`'s `models` list. Omit it to inherit the Harness default.
@@ -1177,13 +1182,31 @@ needs it.
 | `need/<id>`, `need/OPC-12` | the request and its tasks |
 
 `task/…`, `tasks`, a bare task id and `@handle` work too. Lists come 20 to a page, text 4000 characters to a page;
-pass `next_offset` as `offset`. `Card = { id, title, bot, stage, requester, parent?, children?, origin?: { thread?,
-label?, via?, who? }, threads?, last_report?: { status, at, preview }, error?, waiting_for?, archived?, updated_at }`
-(list items leave out `children`, `threads` and `error`). From a task Session only that task, its parent, its sub-tasks,
+pass `next_offset` as `offset`. `Card = { id, title, bot, stage, run_state?, last_activity_at?, requester, parent?,
+children?, origin?: { thread?, label?, via?, who? }, threads?, last_report?: { status, at, preview }, error?,
+waiting_for?, archived?, updated_at }` (list items leave out `children`, `threads` and `error`; `run_state` and
+`last_activity_at`: [Run state](#run-state)). From a task Session only that task, its parent, its sub-tasks,
 its Threads and the other tasks of those Threads can be read (`ticketScope`, Bots 0.25.4), and in a chat app, the tasks
 of the other Threads of its chats (a group's other messages) that a person paired there now asked for (their origin's
 `ids.user`, or `who` for a task from before ids were kept); of those, `source` leaves out the chat context. `recent`
 comes from the timeline. `bots_memory_search` from a task Session finds the same tasks.
+
+#### Run state
+
+`stage` is the task's own: it stays `working` when its conversation stopped without a report. `run_state` says what the
+conversation of an open task does as the card is read (first match wins), and `last_activity_at` when its latest event
+was. Both are left out for a task that has ended or is `queued`, and on the cards inside notes and relayed reports.
+
+| `run_state` | When |
+|---|---|
+| `waiting_person` | an approval or a question waits for the person (`waiting_for` says which); a question past its timed wait counts only when nothing below applies |
+| `running` | a turn is going on |
+| `retrying` | the last step failed with a temporary error; a "continue" follows within a minute |
+| `background` | the turn ended; a shell job or sub-agent it started still runs |
+| `waiting_subtasks` | a sub-task of it is `working` or `queued` |
+| `idle` | none of these: nothing runs until a message reaches it |
+
+The stages, the board, the worker slots and the watchdog do not depend on it.
 
 ### `bot_ticket { id, action: 'stop' | 'close' | 'retry' | 'status' }`
 

@@ -59,6 +59,15 @@ test('a router dispatcher understands, hands out and reports', () => {
   assert.equal(text.match(/## You are the dispatcher/g).length, 1);
 });
 
+test('the router looks whether a task is running before it says how work is going, and does not poll (#41)', () => {
+  const text = personaText(atlas, roster, { dispatcher: 'router' });
+  assert.match(text, /Before you tell the person how work handed out earlier is going \(they ask, or you bring it up yourself\), look with `bot_recall`/);
+  assert.match(text, /its `run_state` says whether anything happens now\. When that is `idle` and no report says why, its bot has stopped/);
+  assert.match(text, /ask the bot for a report once with `bot_ticket` \(action status\)/);
+  assert.match(text, /not again and again: the report arrives by itself/);
+  assert.doesNotMatch(personaText(atlas, roster), /run_state/, 'a dispatcher alone hands nothing out');
+});
+
 test('router mode only applies to the dispatcher; a teammate learns that a message to it opens no task (0.10.1)', () => {
   const routed = personaText(coder, roster, { dispatcher: 'router' });
   assert.doesNotMatch(routed, /## You are the dispatcher/);

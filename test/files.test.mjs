@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { cleanFileRef, fileNoteText, fileRefs, listFiles, MAX_MESSAGE_FILES, pickerFiles, resolveFile, resolveFiles } from '../lib/files.mjs';
@@ -109,7 +109,16 @@ test('the picker starts in the conversation\'s folder, and looks in a chosen fol
   // A typed path that is a file is that file, a hidden one too; a typed path wins over a chosen folder.
   assert.deepEqual(pickerFiles(root, { q: join(root, '.env') }), { root, files: ['.env'], truncated: false, elsewhere: false });
   assert.deepEqual(pickerFiles(root, { q: ` ${join(top, 'secret.txt')} `, dir: join(root, 'src') }), { root: top, files: ['secret.txt'], truncated: false, elsewhere: true });
-  assert.equal(pickerFiles(root, { q: '~' }).root, homedir());
+  // `~` is the home folder, here a small one: a real one is slow to search, and macOS may hold up the opening of a folder it guards (Desktop, Documents) for good.
+  const before = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  t.after(() => {
+    for (const [key, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  process.env.HOME = process.env.USERPROFILE = join(root, 'src');
+  assert.deepEqual(pickerFiles(root, { q: '~' }), { root: join(root, 'src'), files: ['app.js', 'Planner.js'], truncated: false, elsewhere: true });
 });
 
 test('references are kept clean: full paths only, the newest ten, one per file', () => {

@@ -299,6 +299,10 @@ for you. You don't open tasks yourself: you ask the dispatcher (or any bot), and
   “indoor venues” · 12s"). It moves on its own: the panel checks every second or two while something runs. Only the
   tool and a short, clipped summary of what it works on show (a command's first line, a file's name, the words
   searched for), with keys and tokens taken out; never what a tool returned.
+- **Progress is looked up before it is told**: a task that shows **Working** is not finished, but its conversation may
+  have stopped. When you ask how work is going, or the dispatcher is about to say so itself, it first looks whether
+  each task is running right now; for one that stopped without a report, it tells you so and asks its bot for a
+  report once. It does not keep checking: while nobody asks, [the watchdog](#the-watchdog) keeps an eye on quiet tasks.
 - **Removing a bot** stops the tasks it was doing, which are archived, and the tasks it asked for, which stay in
   **Tasks**, stopped, where you can still retry one.
 - **Settings → Tasks**: how many tasks are worked on at once (4), the minutes before a quiet task counts as stuck
@@ -891,7 +895,8 @@ and the team takes it:
   `bot_reply`, `bot_recall`, `bot_ticket`, `bot_need` and `bot_schedule` to manage bots and tasks, and `bots_memory_save`,
   `bots_memory_forget` and `bots_memory_search`. `bot_reply` sends an answer to a named chat; `bot_recall` reads a
   task, its reports or its conversation, or a chat thread, a page at a time, so a bot looks things up
-  instead of guessing; `bot_ticket` stops, closes or retries a task the bot asked for, or asks it for a
+  instead of guessing; for a task that has not ended it also says whether its conversation is running right now, waits
+  for something or is idle, and when it last did something, and `bot_list` counts each bot's open tasks that way; `bot_ticket` stops, closes or retries a task the bot asked for, or asks it for a
   status report; `bot_need` lets the dispatcher rename, merge, drop, finish or file one of your requests (by its id or its card, `OPC-12`). [API.md](https://github.com/kadaliao/dsh-bots/blob/main/API.md) lists their parameters. A sub-agent started in a bot's or a task's
   conversation uses them as that bot or task; one that cannot be traced back to where it started (that
   conversation is gone) is refused.

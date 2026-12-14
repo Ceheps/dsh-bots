@@ -1915,6 +1915,105 @@ test('a task waiting for approval: its row says so, the watchdog leaves it alone
   env.dispose();
 });
 
+test('bot_list and bot_recall tell a task whose conversation stopped from one that is running (#41)', async () => {
+  const clock = { t: Date.now() };
+  const jobs = [];
+  const subagents = [];
+  const timers = [];
+  const env = boot({
+    now: () => clock.t,
+    setTimeout: (fn, ms) => (timers.push({ fn, ms }), timers.length),
+    clearTimeout: () => {},
+    services: {
+      jobs: { list: (sid) => jobs.filter((j) => j.owner === sid), events: { subscribe: () => () => {} } },
+      subagents: { listChildren: async (sid) => subagents.filter((c) => c.parent === sid) },
+    },
+  });
+  const { h, api, call } = env;
+  api.store.save({ name: 'Forge' });
+  api.store.save({ name: 'Scout' });
+  const sid = await api.userSend(api.store.find('atlas'), 'Fix the login bug');
+  const [r] = await h.step(sid, { calls: [{ name: 'bot_send_message', args: { to: '@forge', text: 'Fix the login bug.' } }] });
+  const t = api.tickets.get(r.ticket.id);
+  const worker = h.agentsById.get(t.sessionId);
+  const look = async (id = t.id) => {
+    const { card } = await call('bot_recall', { ref: `ticket/${id}` }, sid);
+    const row = (await call('bot_recall', { ref: 'tickets' }, sid)).items.find((x) => x.id === id);
+    assert.deepEqual([row.run_state, row.last_activity_at], [card.run_state, card.last_activity_at]);
+    return card;
+  };
+  const listed = async (handle = 'forge') => (await call('bot_list', {}, sid)).text.split('\n').find((l) => l.startsWith(`@${handle} `));
+
+  worker.status = 'running';
+  assert.deepEqual([(await look()).stage, (await look()).run_state], ['working', 'running']);
+  assert.match(await listed(), /^@forge — Forge \[(?:idle|offline) in its own conversation, 1 open task: 1 running\]/);
+  // Its turn ends without a report: the task is still `working`, its conversation is not.
+  await h.step(t.sessionId, { answer: 'Looking.' });
+  const quietSince = new Date(clock.t).toISOString();
+  clock.t += 12 * 60_000;
+  const stopped = await look();
+  assert.deepEqual([stopped.stage, stopped.run_state, stopped.last_activity_at], ['working', 'idle', quietSince]);
+  assert.match(await listed(), /, 1 open task: 1 idle for 12 min\]/);
+  assert.match(await listed('scout'), /^@scout — Scout \[(?:idle|offline)\]/, 'a bot with no open task reads as before');
+
+  // A command or a sub-agent left running.
+  jobs.push({ owner: t.sessionId, status: 'running' });
+  assert.equal((await look()).run_state, 'background');
+  jobs.length = 0;
+  subagents.push({ parent: t.sessionId, activity: 'running' });
+  assert.equal((await look()).run_state, 'background');
+  assert.match(await listed(), /1 with a command or sub-agent running in the background\]/);
+  subagents.length = 0;
+
+  // A temporary error: it goes on by itself.
+  h.emit('agent/error', { agent: worker, turn: 1, step: 1, error: Object.assign(new Error('Service Unavailable'), { status: 503 }) });
+  assert.equal((await look()).run_state, 'retrying');
+  timers.filter((x) => x.ms === 15_000).at(-1).fn();
+  await settle();
+  assert.equal((await look()).run_state, 'idle');
+
+  // A question to the person, asked in the middle of a turn.
+  worker.status = 'running';
+  const wait = new AbortController();
+  const { out } = askUser(h, worker, DB_QUESTION, { native: noWindow, signal: wait.signal, wait: { callId: 'call-1', timed: true } });
+  await settle();
+  assert.equal((await look()).run_state, 'waiting_person');
+  assert.match((await look()).waiting_for, /^the person's answer to its question/);
+  // Past its timed wait the turn goes on without the answer, which only an idle conversation still waits for.
+  wait.abort(questionError('ASK_TIMED_OUT'));
+  await assert.rejects(out, /ASK_TIMED_OUT/);
+  assert.equal((await look()).run_state, 'running');
+  worker.status = 'idle';
+  assert.equal((await look()).run_state, 'waiting_person');
+  env.dispose();
+});
+
+test('bot_recall: a task waits for its sub-tasks while one works or is queued; a queued or ended task has no run state (#41)', async () => {
+  const env = boot();
+  const { h, api, call } = env;
+  api.store.save({ name: 'Forge' });
+  api.store.save({ name: 'Scout' });
+  api.routes.settings.post({ patch: { tickets: { maxWorking: 2 } } });
+  const sid = await api.userSend(api.store.find('atlas'), 'Fix it');
+  const [r] = await h.step(sid, { calls: [{ name: 'bot_send_message', args: { to: '@forge', text: 'Fix the cookie bug.' } }] });
+  const p = api.tickets.get(r.ticket.id);
+  await h.step(p.sessionId, { calls: [{ name: 'bot_send_message', args: { to: '@scout', text: 'Which cookie flags does Safari need?' } }] });
+  const c = api.tickets.list().find((t) => t.parentId === p.id);
+  await h.step(c.sessionId, { answer: 'Reading the WebKit notes.' });
+  const [q] = await h.step(sid, { calls: [{ name: 'bot_send_message', args: { to: '@scout', text: 'Check the billing.' } }] });
+  const card = async (id) => (await call('bot_recall', { ref: `ticket/${id}` }, sid)).card;
+  assert.equal((await card(p.id)).run_state, 'waiting_subtasks');
+  assert.equal((await card(c.id)).run_state, 'idle', 'the sub-task itself stopped');
+  const queued = await card(q.ticket.id);
+  assert.deepEqual([queued.stage, queued.run_state, queued.last_activity_at], ['queued', undefined, undefined]);
+  assert.match((await call('bot_list', {}, sid)).text, /@scout — Scout \[[a-z]+ in its own conversation, 2 open tasks: 1 queued, 1 idle for less than a minute\]/);
+  await h.step(c.sessionId, { calls: [{ name: 'bot_send_message', args: { text: 'SameSite=Lax.', status: 'done' } }] });
+  const ended = await card(c.id);
+  assert.deepEqual([ended.stage, ended.run_state, ended.last_activity_at], ['done', undefined, undefined]);
+  assert.equal((await card(p.id)).run_state, 'idle', 'nothing of it runs once the report is in');
+  env.dispose();
+});
+
 test('a task waiting on its question needs you (attention and its row), and the watchdog leaves it alone', async () => {
   const clock = { t: Date.now() };
   const env = boot({ now: () => clock.t });

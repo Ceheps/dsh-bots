@@ -10,6 +10,7 @@ import {
   failedNoticeText,
   followUpNoticeText,
   nudgeText,
+  openTasksText,
   readResource,
   recoveryNoteText,
   reminderText,
@@ -254,6 +255,51 @@ test('recovery, nudge, stall, failure, retry and reminder texts', () => {
   assert.match(retryText(t, { attempt: 2, error: 'ECONNRESET' }), /^\[Retry 2\] The last step of task t0000par1 failed with a temporary error \(ECONNRESET\)/);
   const rem = reminderText([list[4], list[2]], opts);
   assert.match(rem, /t0000end1 \(@coder, done: Title of t0000end1\), t0000kid2 \(@coder, question:/);
+});
+
+test('cards say what an open task\'s conversation does right now, asked only for the cards shown (#41)', async () => {
+  const { opts } = world();
+  const asked = [];
+  const runOf = async (t) => {
+    asked.push(t.id);
+    return t.ended || t.id === 't0000que1' ? undefined : { state: t.id === 't0000par1' ? 'idle' : 'running', at: at(12) };
+  };
+  const { card } = await readResource('ticket/t0000par1', { ...opts, runOf });
+  assert.deepEqual([card.stage, card.run_state, card.last_activity_at], ['working', 'idle', new Date(at(12)).toISOString()]);
+  assert.deepEqual(asked, ['t0000par1']);
+  for (const ref of ['tickets', 'bot/coder', `thread/${SLACK}`]) {
+    const { items } = await readResource(ref, { ...opts, runOf });
+    const by = Object.fromEntries(items.map((c) => [c.id, c]));
+    assert.equal(by.t0000par1.run_state, 'idle', ref);
+    assert.equal(by.t0000kid2.run_state, 'running', ref);
+    for (const id of ['t0000que1', 't0000end1']) assert.deepEqual([by[id].run_state, by[id].last_activity_at], [undefined, undefined], `${ref} ${id}`);
+  }
+  asked.length = 0;
+  await readResource('tickets', { ...opts, runOf, limit: 2 });
+  assert.equal(asked.length, 2);
+  asked.length = 0;
+  await readResource('ticket/t0000par1/text', { ...opts, runOf });
+  assert.deepEqual(asked, []);
+  // Notices carry no run state: it would be out of date when they are read.
+  assert.doesNotMatch(reportRelayText(world().list[0], { status: 'progress', text: 'Half.' }, opts), /run_state/);
+});
+
+test('a bot\'s open tasks in one phrase: what runs, what waits, and how long the idle ones have been quiet (#41)', () => {
+  const task = (state, min, stage = 'working') => ({ stage, run: state && { state, at: at(min) } });
+  assert.equal(openTasksText([], NOW), '');
+  assert.equal(openTasksText([task('running', 0)], NOW), '1 open task: 1 running');
+  assert.equal(openTasksText([task('idle', 12), task('running', 0)], NOW), '2 open tasks: 1 running, 1 idle for 12 min');
+  assert.equal(openTasksText([task('idle', 12), task('idle', 40)], NOW), '2 open tasks: 2 idle, the longest for 40 min');
+  assert.equal(openTasksText([task('idle', 0)], NOW), '1 open task: 1 idle for less than a minute');
+  assert.equal(
+    openTasksText([task('background', 1), task('waiting_subtasks', 1), task('waiting_person', 1), task('retrying', 1), task('', 0, 'queued')], NOW),
+    '5 open tasks: 1 with a command or sub-agent running in the background, 1 waiting for sub-tasks, 1 waiting for the person, 1 retrying after an error, 1 queued',
+  );
+  // An idle task that reported why counts as that, not as one that stopped; one running again is running.
+  assert.equal(
+    openTasksText([task('idle', 5, 'question'), task('idle', 5, 'failed'), task('idle', 50, 'stalled'), task('running', 0, 'stalled')], NOW),
+    '4 open tasks: 1 running, 1 with an unanswered question, 1 blocked, 1 stalled',
+  );
 });
 
 test('tickets: open ones first, newest first, 20 a page, at most 50', async () => {
