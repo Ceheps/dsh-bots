@@ -116,9 +116,13 @@ the way a chat app quotes a reply: the reply shows at the end of the chat with t
 bot answers in that message's **thread**.
 
 On wide screens, drag the edge of the Bots navigation, thread or file preview to resize it. You can also Tab to the
-divider and use the left and right arrow keys, or press Home or End for the smallest or largest width. This browser
-remembers each width separately. When space is tight, the thread opens over the chat and the file preview moves below
-it. Widen the window to restore your widths. The Harness sidebar stays as you left it.
+divider and use the left and right arrow keys, or press Home or End for the smallest or largest width. The chat itself
+is 880 pixels wide and centred; on a big screen you can widen it: move the pointer into the space beside the chat until
+it shows left and right arrows, and drag. Both sides move together, and the messages and the composer follow, from 640
+pixels to the whole chat. Double-click to go back to the default width; the keyboard works on it as on the other
+dividers. This browser remembers each of these four widths separately. When space is tight, the thread opens over the
+chat, the file preview moves below it and the chat narrows for the time being. Widen the window to restore your
+widths. The Harness sidebar stays as you left it.
 
 <!-- screenshot: a quoted reply in the chat -->
 

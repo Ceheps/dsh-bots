@@ -14,6 +14,8 @@
   "resizeRail": "调整 Bots 导航栏宽度",
   "resizeThread": "调整讨论串宽度",
   "resizePreview": "调整文件预览宽度",
+  "resizeChat": "调整对话宽度",
+  "resizeChatHint": "拖动调整对话宽度，双击恢复默认宽度",
   "previewHere": "在对话旁预览",
   "previewInSession": "在来源会话中打开",
   "previewUnsupported": "暂不支持在对话旁预览这种文件。",

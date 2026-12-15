@@ -4186,6 +4186,115 @@ for (const [kind, attr, initial, compact] of [
   });
 }
 
+test('the chat column widens by both edges at once, is remembered, and a double click goes back to the default (#44)', async (t) => {
+  const key = 'dsh-bots:width:chat';
+  const saved = new Map([['dsh-bots:width:thread', '500']]);
+  const shim = (name, value) => {
+    const old = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+    t.after(() => old ? Object.defineProperty(globalThis, name, old) : delete globalThis[name]);
+  };
+  shim('localStorage', { getItem: (k) => saved.get(k), setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k) });
+  shim('ResizeObserver', class {
+    constructor(measure) { this.measure = measure; }
+    observe(el) {
+      el.resize = () => this.measure([{ contentRect: { width: el.clientWidth } }]);
+      el.resize();
+    }
+    disconnect() {}
+  });
+  const v = await threadsChat();
+  const column = () => findAll(v.tree, (n) => n.props.id === 'dshb-chat-column')[0];
+  const edge = (side) => findAll(v.tree, (n) => n.props['data-dsh-bots-chat-edge'] === side)[0]?.props;
+  const width = () => column().props.style?.['--dshb-chat-width'];
+  // Not measured yet: no edges, and the column keeps the default.
+  assert.equal(edge('right'), undefined);
+  assert.equal(width(), undefined);
+  const el = { clientWidth: 1600 };
+  column().props.ref(el);
+  await v.rerender();
+  // The messages, a bot's words, the working row and the composer all follow the column; the thread does not.
+  const CHAT = 'var(--dshb-chat-width, 880px)';
+  const within = (attr) => findAll(column(), (n) => n.props.style?.maxWidth === CHAT && findAll(n, (c) => c.props[attr] !== undefined).length > 0).length;
+  assert.ok(within('data-dsh-bots-msg') > 0, 'the message list');
+  assert.ok(within('data-dsh-bots-composer') > 0, 'the composer');
+  assert.ok(findAll(column(), (n) => n.props.style?.maxWidth === `calc(${CHAT} - 120px)`).length > 0, 'a bot message keeps 760 of the default 880');
+  assert.equal(findAll(column(), (n) => n.props.style?.maxWidth === 880 || n.props.style?.maxWidth === 760).length, 0);
+
+  const right = edge('right');
+  assert.equal(right.role, 'separator');
+  assert.equal(right.tabIndex, 0);
+  assert.equal(right['aria-controls'], column().props.id);
+  assert.equal(right['aria-valuenow'], 880);
+  assert.equal(right['aria-valuemax'], 1600 - 48, 'as wide as the chat but for its padding');
+  assert.equal(edge('left')['aria-hidden'], 'true', 'one separator for the keyboard');
+  assert.equal(edge('left').tabIndex, undefined);
+  assert.equal(width(), '880px');
+
+  const pointer = (x) => ({ pointerId: 1, isPrimary: true, button: 0, clientX: x, currentTarget: { setPointerCapture() {} } });
+  edge('right').onPointerDown(pointer(1200));
+  edge('right').onPointerMove(pointer(1300));
+  await v.rerender(1);
+  assert.equal(width(), '1080px', 'the column stays centred: both edges move');
+  edge('right').onPointerUp(pointer(1300));
+  await v.rerender(1);
+  assert.equal(saved.get(key), '1080');
+  edge('left').onPointerDown(pointer(300));
+  edge('left').onPointerMove(pointer(250));
+  edge('left').onPointerUp(pointer(250));
+  await v.rerender(1);
+  assert.equal(width(), '1180px', 'the left edge widens it outward too');
+  assert.equal(saved.get(key), '1180');
+  edge('right').onPointerDown(pointer(500));
+  edge('right').onPointerUp(pointer(500));
+  edge('right').onPointerDown(pointer(500));
+  edge('right').onPointerMove(pointer(-500));
+  edge('right').onPointerUp(pointer(-500));
+  await v.rerender(1);
+  assert.equal(width(), '640px', 'never narrower than 640');
+
+  const keys = (key) => edge('right').onKeyDown({ key, preventDefault() {}, stopPropagation() {} });
+  keys('End');
+  await v.rerender(1);
+  assert.equal(width(), '1552px');
+  keys('ArrowLeft');
+  await v.rerender(1);
+  assert.equal(saved.get(key), '1520');
+  keys('Home');
+  await v.rerender(1);
+  assert.equal(width(), '640px');
+  keys('ArrowRight');
+  await v.rerender(1);
+  assert.equal(saved.get(key), '672');
+  keys('End');
+  await v.rerender(1);
+
+  // A narrower chat clamps the width for now, and keeps what you chose for when it is wide again.
+  const resize = async (px) => { el.clientWidth = px; el.resize(); await v.rerender(1); };
+  await resize(1000);
+  assert.equal(width(), '952px');
+  assert.equal(saved.get(key), '1552');
+  await resize(688);
+  assert.equal(edge('right'), undefined, 'no edges without room to change it');
+  assert.equal(width(), undefined);
+  await resize(1600);
+  assert.equal(width(), '1552px');
+
+  // The edges lie over the chat's padding: a wheel there scrolls the chat.
+  const box = { scrollTop: 100, clientHeight: 400 };
+  mainOf(v.tree).props.ref.current = box;
+  edge('left').onWheel({ deltaY: 30, deltaMode: 0 });
+  edge('right').onWheel({ deltaY: 2, deltaMode: 1 });
+  assert.equal(box.scrollTop, 162);
+  mainOf(v.tree).props.ref.current = null;
+
+  edge('right').onDoubleClick();
+  await v.rerender(1);
+  assert.equal(width(), '880px');
+  assert.equal(saved.has(key), false);
+  assert.equal(saved.get('dsh-bots:width:thread'), '500', 'the panes keep their own widths');
+});
+
 for (const area of ['chat', 'thread', 'ticket']) {
   test(`IME in ${area}: editing only updates the composer and Enter sends the committed text once`, async () => {
     const v = await threadsChat();

@@ -694,6 +694,9 @@ window.__ModuleLoader__.load({
       thread: { min: 300, compact: 860, initial: 420, label: 'resizeThread' },
       preview: { min: 260, compact: 680, label: 'resizePreview' },
     };
+    // The chat's centred column (#44): its default and narrowest width, and the padding beside it that holds its edges.
+    const chatColumn = { min: 640, initial: 880, gutter: 24, step: 32, label: 'resizeChat' };
+    const CHAT_WIDTH = `var(--dshb-chat-width, ${chatColumn.initial}px)`;
     const CSS = `
 .dshb,.dshb *{box-sizing:border-box}
 .dshb{font-size:${FONT};color:${C.primary};line-height:1.45}
@@ -835,7 +838,12 @@ button.dshb-tline:hover{background:${C.hover}}
 .dshb-seg button:hover{color:${C.primary}}
 .dshb-seg button[data-active=true]{background:${C.layer1};color:${C.primary};box-shadow:0 1px 2px rgba(0,0,0,.12),0 0 0 1px ${C.border1}}
 .dshb-chatwrap{display:flex;flex:1;min-height:0;min-width:0;position:relative;container-type:inline-size}
-.dshb-chatmain{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
+.dshb-chatmain{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;position:relative}
+.dshb-chatedge{position:absolute;top:0;bottom:0;width:8px;cursor:col-resize;touch-action:none;user-select:none;outline:none}
+.dshb-chatedge[data-dsh-bots-chat-edge=left]{right:calc(50% + var(--dshb-chat-width) / 2 + 4px)}
+.dshb-chatedge[data-dsh-bots-chat-edge=right]{left:calc(50% + var(--dshb-chat-width) / 2 + 4px)}
+.dshb-chatedge::after{content:'';position:absolute;top:0;bottom:0;left:3px;width:2px;border-radius:2px;background:${C.label};opacity:0;transition:opacity .12s}
+.dshb-chatedge:is(:hover,:focus-visible,:active)::after{opacity:1}
 .dshb-composer{display:flex;flex-direction:column;gap:6px;padding:6px;border-radius:14px;border:1px solid ${C.border};background:${C.layer1};min-width:0}
 .dshb-quote{display:flex;align-items:center;gap:6px;min-width:0;padding:5px 8px;border-radius:9px;background:${tint(C.label, 9)};border-left:3px solid ${C.label};font-size:${TINY}}
 .dshb-msg{position:relative;min-width:0}
@@ -1365,6 +1373,114 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         }) : null);
     }
 
+    /**
+     * The chat's centred column (#44), as Harness's own conversation has it: drag either edge and both move,
+     * so it widens by twice the drag; a double click goes back to the default. The width is remembered in
+     * this browser, as the panes' are, and reaches the messages, the working row and the composer through
+     * `--dshb-chat-width`; a narrower chat clamps it for now. A chat with no room to change it has no edges,
+     * and the column takes what room there is, as before.
+     */
+    function ChatColumn({ t, scroller, children }) {
+      const { min, initial, gutter, step, label } = chatColumn;
+      const key = 'dsh-bots:width:chat';
+      const [preferred, setPreferred] = useState(() => {
+        try {
+          const px = Number(globalThis.localStorage?.getItem(key));
+          return Number.isFinite(px) && px > 0 ? px : null;
+        } catch {
+          return null;
+        }
+      });
+      const [box, setBox] = useState(null);
+      const [available, setAvailable] = useState(0);
+      useEffect(() => {
+        if (!box || typeof ResizeObserver !== 'function') return;
+        const observer = new ResizeObserver(([entry]) => setAvailable(entry.contentRect.width));
+        observer.observe(box);
+        return () => observer.disconnect();
+      }, [box]);
+      // At its widest the column fills the chat but for its padding, where the edges sit.
+      const max = Math.floor(available) - 2 * gutter;
+      const wide = max > min;
+      const clamp = (px) => Math.max(min, Math.min(max, Math.round(px)));
+      const [dragWidth, setDragWidth] = useState(null);
+      const drag = useRef(null);
+      const width = clamp(dragWidth ?? preferred ?? initial);
+      const movedWidth = (x) => clamp(drag.current.width + 2 * drag.current.side * (x - drag.current.x));
+      const remember = (px) => {
+        setPreferred(px);
+        try {
+          globalThis.localStorage?.setItem(key, String(px));
+        } catch {
+          // The width still applies for this mount.
+        }
+      };
+      const stop = () => {
+        drag.current = null;
+        setDragWidth(null);
+      };
+      useEffect(() => {
+        if (!wide && drag.current) stop();
+      }, [wide]);
+      // The edges lie over the chat's padding: a wheel there still scrolls the chat.
+      const onWheel = (e) => {
+        const el = scroller?.current;
+        if (!el || e.ctrlKey) return;
+        el.scrollTop += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * el.clientHeight : e.deltaY;
+      };
+      // One edge is the separator a keyboard reaches; the other is for the pointer only.
+      const edge = (side) => h('div', {
+        key: side > 0 ? 'right' : 'left',
+        className: 'dshb-chatedge', 'data-dsh-bots-chat-edge': side > 0 ? 'right' : 'left', title: t('resizeChatHint'),
+        ...(side > 0
+          ? {
+              role: 'separator', tabIndex: 0, 'aria-label': t(label), 'aria-orientation': 'vertical', 'aria-controls': 'dshb-chat-column',
+              'aria-valuemin': min, 'aria-valuemax': max, 'aria-valuenow': width, 'aria-valuetext': `${width} px`,
+              onKeyDown: (e) => {
+                let px;
+                if (e.key === 'Home') px = min;
+                else if (e.key === 'End') px = max;
+                else if (e.key === 'ArrowLeft') px = width - step;
+                else if (e.key === 'ArrowRight') px = width + step;
+                else return;
+                e.preventDefault();
+                e.stopPropagation();
+                remember(clamp(px));
+              },
+            }
+          : { 'aria-hidden': 'true' }),
+        onPointerDown: (e) => {
+          if (e.button !== 0 || !e.isPrimary) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          drag.current = { id: e.pointerId, x: e.clientX, width, side };
+        },
+        onPointerMove: (e) => {
+          if (drag.current?.id === e.pointerId) setDragWidth(movedWidth(e.clientX));
+        },
+        onPointerUp: (e) => {
+          if (drag.current?.id !== e.pointerId) return;
+          const px = movedWidth(e.clientX);
+          if (px !== drag.current.width) remember(px);
+          stop();
+        },
+        onLostPointerCapture: stop,
+        onDoubleClick: () => {
+          stop();
+          setPreferred(null);
+          try {
+            globalThis.localStorage?.removeItem(key);
+          } catch {
+            // The default still applies for this mount.
+          }
+        },
+        onWheel,
+      });
+      // The edges come first: the composer, painted after them, stays above their lower end.
+      return h('div', { className: 'dshb-chatmain', id: 'dshb-chat-column', ref: setBox, style: wide ? { '--dshb-chat-width': `${width}px` } : undefined },
+        wide ? [edge(-1), edge(1)] : null,
+        children);
+    }
+
     /** The team groups folded in the rail, remembered in this browser only (a convenience: it may be gone). */
     const FOLDED_KEY = 'dsh-bots:rail-folded';
     function readFolded() {
@@ -1675,7 +1791,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const level = botMessagesLevel();
       return h(
         'div',
-        { style: { display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 0', maxWidth: 880, margin: '0 auto' } },
+        { style: { display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 0', maxWidth: CHAT_WIDTH, margin: '0 auto' } },
         rows.map((r) => (r && r.traffic ? h(BotTraffic, { key: r.key, t, items: r.items, level, onPreview }) : r)),
       );
     }
@@ -2019,7 +2135,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         h('div', { style: { width: 30, flex: 'none' } }, grouped ? null : h(PartyAvatar, { p: from, size: 30 })),
         h(
           'div',
-          { style: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: 1, maxWidth: 760 } },
+          // As wide as the chat's column allows but for a margin (760 in the default 880).
+          { style: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: 1, maxWidth: `calc(${CHAT_WIDTH} - 120px)` } },
           onReply ? h('div', { className: 'dshb-msg-actbox' }, h(ReplyAction, { t, m, onReply })) : null,
           grouped
             ? null
@@ -3155,8 +3272,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         'div',
         { className: 'dshb-chatwrap', 'data-dsh-bots-chat': bot.id, 'data-thread-open': open || undefined },
         h(
-          'div',
-          { className: 'dshb-chatmain' },
+          ChatColumn,
+          { t, scroller: thread.box },
           h(
             'div',
             {
@@ -3182,7 +3299,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                     onQuote: (m) => openThread(threadOfMsg(m) || m.id),
                     empty: h(ChatEmpty, { t, bot, onPick: (value) => draftRef.current?.(value) }),
                   }),
-              running || answering || ownWork ? h('div', { style: { maxWidth: 880, margin: '0 auto' } }, h(WorkingRow, { t, bot, a: running ? live.activity : ownWork, attr: bot.id })) : null,
+              running || answering || ownWork ? h('div', { style: { maxWidth: CHAT_WIDTH, margin: '0 auto' } }, h(WorkingRow, { t, bot, a: running ? live.activity : ownWork, attr: bot.id })) : null,
             ),
           ),
           h(
@@ -3190,7 +3307,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             { style: { padding: '10px 24px 16px', borderTop: `1px solid ${C.border1}`, background: C.base, position: 'relative' } },
             h(
               'div',
-              { style: { maxWidth: 880, margin: '0 auto' } },
+              { style: { maxWidth: CHAT_WIDTH, margin: '0 auto' } },
               // Questions of its own conversation; a task's wait in the task.
               h(AskCards, { t, sessionId: bot.sessionId, env, onAnswered: () => void reload() }),
               h(MessageComposer, {
@@ -11223,6 +11340,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         resizeRail: 'Resize Bots navigation',
         resizeThread: 'Resize thread',
         resizePreview: 'Resize file preview',
+        resizeChat: 'Resize the chat',
+        resizeChatHint: 'Drag to resize the chat; double-click for the default width',
         threadPaneTitle: 'Thread',
         threadReplyOne: '1 reply',
         threadReplies: '{n} replies',
@@ -12506,6 +12625,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         resizeRail: '调整 Bots 导航栏宽度',
         resizeThread: '调整讨论串宽度',
         resizePreview: '调整文件预览宽度',
+        resizeChat: '调整对话宽度',
+        resizeChatHint: '拖动调整对话宽度，双击恢复默认宽度',
         threadPaneTitle: '讨论串',
         threadReplyOne: '1 条回复',
         threadReplies: '{n} 条回复',

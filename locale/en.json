@@ -14,6 +14,8 @@
   "resizeRail": "Resize Bots navigation",
   "resizeThread": "Resize thread",
   "resizePreview": "Resize file preview",
+  "resizeChat": "Resize the chat",
+  "resizeChatHint": "Drag to resize the chat; double-click for the default width",
   "previewHere": "Preview beside chat",
   "previewInSession": "Open in the source conversation",
   "previewUnsupported": "No inline preview for this file type.",
