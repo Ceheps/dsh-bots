@@ -463,10 +463,14 @@ class _CardPageState extends ConsumerState<CardPage> {
                         Row(children: [
                           PartyAvatar(party: partyOf(l, s, r.botId), size: 20),
                           const SizedBox(width: 8),
-                          Flexible(child: Text(partyOf(l, s, r.botId).name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600))),
-                          const SizedBox(width: 6),
-                          Text(fmtAgo(context, r.at), style: faint),
-                          const Spacer(),
+                          // The name and the time share what the button leaves, so a longer time ("12 d ago", a date) is cut short, not pushed off the row.
+                          Expanded(
+                            child: Row(children: [
+                              Flexible(child: Text(partyOf(l, s, r.botId).name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600))),
+                              const SizedBox(width: 6),
+                              Flexible(child: Text(fmtAgo(context, r.at), maxLines: 1, overflow: TextOverflow.ellipsis, style: faint)),
+                            ]),
+                          ),
                           if (r.ticket.isNotEmpty)
                             TextButton(
                               style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8), minimumSize: const Size(0, 32)),

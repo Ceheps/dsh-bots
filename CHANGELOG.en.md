@@ -3,7 +3,7 @@
 [简体中文](CHANGELOG.md) | English
 
 What changed in each version of Bots, newest first, and what to do after upgrading. Bots tells you when a new
-version is out ([Updates](README.en.md#updates)).
+version is out ([Updates](docs/guide.en.md#updates)).
 
 ## 0.25.5 — 2026-12-11
 
@@ -76,7 +76,7 @@ version is out ([Updates](README.en.md#updates)).
   those tools are still run, logged and approved by Harness. Images you send go to the program with the message.
   The conversation continues in the program's own saved session. Usage counts against your plan or API key in that
   program. Both programs' terms allow this use today, but terms change: check them before you rely on it. See
-  [Each bot on its own model](README.en.md#each-bot-on-its-own-model). This version was verified with the real
+  [Each bot on its own model](docs/guide.en.md#each-bot-on-its-own-model). This version was verified with the real
   `claude` and `agy` in a simulated Harness loop only; please [open an issue](https://github.com/kadaliao/dsh-bots/issues)
   if something is off.
 - **Squad memory** ([#31](https://github.com/kadaliao/dsh-bots/pull/31)). Shared notes applied to every bot, so each
@@ -129,7 +129,7 @@ version is out ([Updates](README.en.md#updates)).
   cards and tasks; teams, bot profiles, scheduled tasks, memory, usage and apps. The phone reaches this computer over
   SSH, or straight over Tailscale when both are in the same tailnet. **Settings** in the panel has a new **Phone**
   section that explains how to connect, with the pairing QR code and the paired phones. See
-  [Bots on your phone](README.en.md#bots-on-your-phone).
+  [Bots on your phone](docs/guide.en.md#bots-on-your-phone).
 - **Bots opens a port for phones.** `127.0.0.1:7878` by default, which only this computer can reach: a phone gets to it
   forwarded over SSH. With Tailscale direct on, the same port is also open on this computer's Tailscale address, for
   paired phones only. The port can be changed under **Settings → Phone**.
@@ -155,7 +155,7 @@ version is out ([Updates](README.en.md#updates)).
   the app gallery. A bot's **Apps** tab is now **Connections**: the apps it can use (up to 20), where you connect,
   disconnect or add a new one. When several bots share an app, changing its key once changes it for all of them; you can
   also add more than one of a kind, each with its own key (two GitHub accounts, say), and name them apart under Advanced.
-  See [Built on what Harness already does](README.en.md#built-on-what-harness-already-does).
+  See [Built on what Harness already does](docs/guide.en.md#built-on-what-harness-already-does).
 - **Upgrading moves your apps for you.** At the first start each bot's apps move to **Apps**: ones with the same settings
   become one app connected to every bot that had it on; different settings stay apps of their own, named after their bot
   when two would read the same ("GitHub · Forge"); one that was off is added and connected to no one. A chat app (Feishu /
@@ -174,7 +174,7 @@ version is out ([Updates](README.en.md#updates)).
 - **The sidebar says when a new version is out.** Bots' row in the left sidebar shows **Update** at its right end
   (a dot on its icon while the sidebar is folded), so you see it without opening the panel; it also says when an
   update is running or has failed. For this Bots checks once when Harness starts or the window reloads; nothing
-  checks in the background. See [Updates](README.en.md#updates).
+  checks in the background. See [Updates](docs/guide.en.md#updates).
 
 ## 0.22.0 — 2026-12-03
 
@@ -184,26 +184,26 @@ version is out ([Updates](README.en.md#updates)).
   buttons open it in its own app or download it. Nothing is copied, and a file that was moved or deleted says so.
   When one turn answers several topics, the bot says where each file goes; the rest show in the main chat, marked
   **Not sent to a topic**. A reply to Feishu, Telegram or another chat app carries only its words. See
-  [The chat](README.en.md#the-chat-reply-to-a-message-to-open-a-thread).
+  [The chat](docs/guide.en.md#the-chat-reply-to-a-message-to-open-a-thread).
 
 ## 0.21.0 — 2026-11-29
 
 - **Scheduled tasks and batches of tasks can now run with automatic tool approval.** The switch is off by default. Open the profile of the team member doing the work, turn on **Approvals → Approve tools automatically**, and save. This covers that member’s main conversation, threads and assigned tasks, including those already open. Turn it off to be asked again the next time a tool needs approval.
-  Messages from chat apps and GitHub issues can also trigger tool calls. Before turning this on, make sure you trust those sources, since a call could change files outside the workspace or read credentials on this computer. See [When a tool waits for your approval](README.en.md#when-a-tool-waits-for-your-approval).
+  Messages from chat apps and GitHub issues can also trigger tool calls. Before turning this on, make sure you trust those sources, since a call could change files outside the workspace or read credentials on this computer. See [When a tool waits for your approval](docs/guide.en.md#when-a-tool-waits-for-your-approval).
 
 ## 0.20.2 — 2026-11-27
 
 - **Feishu is set up with an Agent-type app.** Create the app in the developer console with the Agent type (智能体):
   the bot, its scopes and the long connection for messages come set up, so you copy the App ID and App Secret in and
   save, with no scopes to add, events to subscribe or versions to publish. An existing custom app still works; its
-  steps are folded away in the README. See [Feishu / Lark](README.en.md#feishu--lark).
+  steps are folded away in the README. See [Feishu / Lark](docs/guide.en.md#feishu--lark).
 
 ## 0.20.1 — 2026-11-27
 
 - **Files can be dropped on the message box.** Images are attached as before; another file is referenced by its
   full path when Harness tells the panel where it is, and otherwise the file picker opens searching its name, so one
   click references it ([#18](https://github.com/kadaliao/dsh-bots/issues/18)). See
-  [The chat](README.en.md#the-chat-reply-to-a-message-to-open-a-thread).
+  [The chat](docs/guide.en.md#the-chat-reply-to-a-message-to-open-a-thread).
 - **The version and the source are at the foot of the rail.** Under the views, Bots shows which version this is and
   a GitHub mark that opens [kadaliao/dsh-bots](https://github.com/kadaliao/dsh-bots).
 - **Discover and the Plugins page show the Chinese README by default.**
@@ -216,10 +216,10 @@ version is out ([Updates](README.en.md#updates)).
   it, to the dispatcher, who passes them on, or straight to the teammate. A card in To do lists them on its page, where
   one can be taken off. If a file is moved or deleted before the card starts, the card stays in To do and says which;
   a card that waits for others says so on the board too, and tries again as soon as you save it. See
-  [The board](README.en.md#the-board-every-request-as-a-card-filed-under-projects).
+  [The board](docs/guide.en.md#the-board-every-request-as-a-card-filed-under-projects).
 - **Moving bots between teams asks first.** When a new team takes bots that are in other teams, the panel lists them,
   the team each comes from and whether it leads it, before the team is made; go back and nothing moves. See
-  [Hire a whole team in one click](README.en.md#hire-a-whole-team-in-one-click).
+  [Hire a whole team in one click](docs/guide.en.md#hire-a-whole-team-in-one-click).
 
 ## 0.19.0 — 2026-11-26
 
@@ -230,7 +230,7 @@ version is out ([Updates](README.en.md#updates)).
 - **Archive what is finished.** A card that is done or dropped has **Archive** on its page: it leaves the board and
   waits under **Archived**, with its number, tasks and results, where it is searched the same way and **Restore**d.
   Archived cards are never pruned; a follow-up on one, or starting it again, puts it back on the board. See
-  [The board](README.en.md#the-board-every-request-as-a-card-filed-under-projects).
+  [The board](docs/guide.en.md#the-board-every-request-as-a-card-filed-under-projects).
 
 ## 0.18.1 — 2026-11-26
 
@@ -238,7 +238,7 @@ version is out ([Updates](README.en.md#updates)).
   says whether this Harness has the Images plugin (`@kadaliao/dsh-images`), and **Install now** installs it through
   Harness's plugin manager; a card that says **Turned off** switches it back on. One install serves every bot, and
   **Add** turns drawing back on for a bot that has it off. Then choose the image model in the **Images** panel, under
-  **Settings**. See [Images](README.en.md#images).
+  **Settings**. See [Images](docs/guide.en.md#images).
 
 ## 0.18.0 — 2026-11-26
 
@@ -246,14 +246,14 @@ version is out ([Updates](README.en.md#updates)).
   up to ten files of your computer: search the folder the conversation works in, paste a full path (`/…`, `~/…`) to
   look elsewhere, or click **Another folder…**. The bot gets each file's full path and reads it with its own file
   tools, so nothing is uploaded or copied, and work it hands on takes the references along. Messages and tasks keep
-  the full paths of the files they reference. See [The chat](README.en.md#the-chat-reply-to-a-message-to-open-a-thread).
+  the full paths of the files they reference. See [The chat](docs/guide.en.md#the-chat-reply-to-a-message-to-open-a-thread).
 
 ## 0.17.6 — 2026-11-25
 
 - **Bots checks for a new version when you open its panel, not on a timer.** It asks about Bots only, at most once a
   minute, and a new version shows as a bar across the top of the panel: **Update**, **Later** or **Skip this
   version**. Harness closes the panel while it replaces Bots; the panel opens again by itself and says how the update
-  went. See [Updates](README.en.md#updates).
+  went. See [Updates](docs/guide.en.md#updates).
 - The bottom-right card from 0.17.3, one for all `@kadaliao/dsh-*` plugins, goes away once every plugin that shows it
   is updated (Archify 0.4.2, Atlas 0.1.6, Images 0.5.8, Prompt EN 0.2.3 or later).
 
@@ -288,7 +288,7 @@ version is out ([Updates](README.en.md#updates)).
 
 - **Tells you when a new version is out.** A card in the bottom-right corner, one for all installed `@kadaliao/dsh-*`
   plugins; **Update** has Harness install the new version and puts the old one back if that fails. See
-  [Updates](README.en.md#updates).
+  [Updates](docs/guide.en.md#updates).
 
 ## 0.17.2 — 2026-11-23
 
@@ -307,9 +307,9 @@ version is out ([Updates](README.en.md#updates)).
 
 - **Images in the chat.** Attach, paste or drop images in a bot's chat, a thread or a task; the bot sees them, and work
   it hands on takes them along. `bot_send_message` takes `images`. See
-  [The chat](README.en.md#the-chat-reply-to-a-message-to-open-a-thread).
+  [The chat](docs/guide.en.md#the-chat-reply-to-a-message-to-open-a-thread).
 - **Your own teams.** Make a team with your own name, description, colour and lead, or rename a hired one. See
-  [Hire a whole team](README.en.md#hire-a-whole-team-in-one-click).
+  [Hire a whole team](docs/guide.en.md#hire-a-whole-team-in-one-click).
 - **Team memory consolidation works on models that route by conversation** (OpenCode Go answered **Consolidate
   now** with `400 MissingSessionID`). Each consolidation call names a conversation of its own now.
 - **With Harness's sidebar collapsed**, the window buttons no longer sit over the Bots title and the **New bot** button.
@@ -319,7 +319,7 @@ version is out ([Updates](README.en.md#updates)).
 - **Feishu messages come with their chat context.** To use it, add the permission `im:message:readonly` to your Feishu
   app (and `im:message.group_msg` for the earlier messages of a topic, a sensitive scope an admin approves), then
   publish a new version of the app in the developer console. Until then messages arrive as before, and the Harness log
-  says once which permission is missing. See [Feishu / Lark](README.en.md#feishu--lark).
+  says once which permission is missing. See [Feishu / Lark](docs/guide.en.md#feishu--lark).
 - Chat history forwarded to the bot in a private chat is read now; it used to be dropped without a word.
 - Tasks opened from now on keep the chat message they came from (any chat app); tasks opened before stay as they were.
 
@@ -459,11 +459,11 @@ version is out ([Updates](README.en.md#updates)).
   avatars.
 - Bots, memory, scheduled tasks, topics, chat apps and pairings stay as they are. 0.8 adds `tickets.json` for tasks.
 - A team that already had bots switches to **Router**: the dispatcher stops doing work itself and loses the
-  tools listed under [The dispatcher as a router](README.en.md#the-dispatcher-as-a-router) in its own conversation, and
+  tools listed under [The dispatcher as a router](docs/guide.en.md#the-dispatcher-as-a-router) in its own conversation, and
   work handed from one bot to another becomes a task. The Bots panel says so once, with **Open its profile** and
   **Got it**; the notice waits until the team has a bot besides the dispatcher. (From 0.8 to 0.10 the dispatcher's
   **Profile** could switch **How it works** back to **Hands-on**; 0.11 has no such choice.)
-- Replies to chat apps follow the request they answer ([Chats and threads](README.en.md#chats-and-threads)); in 0.7 they
+- Replies to chat apps follow the request they answer ([Chats and threads](docs/guide.en.md#chats-and-threads)); in 0.7 they
   went to the chat of the latest request.
 - Thread history starts here: messages from before the upgrade belong to no thread, so reading a chat thread with
   `bot_recall` shows only what was said there since.
