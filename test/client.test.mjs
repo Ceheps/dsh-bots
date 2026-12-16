@@ -179,10 +179,17 @@ const TEAM_APPS = [
   { ...BOTS[1].apps[0], enabled: undefined, issue: '', usedBy: ['bot-b'] },
   { ...BOTS[1].apps[1], enabled: undefined, issue: 'Tavily Search needs: API key', usedBy: ['bot-b'] },
 ];
+/** Harness's own Computer Use as the `computer-use` route answers: here in this Harness, switched off. */
+const COMPUTER_USE_ENTRY = {
+  id: 'dsh-computer-use', package: '@deepseek-ai/dsh-cua-bundle', helper: 'DSH Computer Use.app', preset: 'ptc', name: { en: 'Computer Use', zh: 'Computer Use 电脑操控' },
+  description: { en: 'Harness’s own computer use.', zh: 'Harness 自带的电脑操控。' }, category: 'computer', icon: 'CU', color: '#111827', runtime: 'plugin', featured: true,
+  supported: true, offered: true, enabled: false, loaded: false, permissions: null, mode: 'standard', version: '0.2.2', canEnable: true,
+};
+let COMPUTER_USE = { ...COMPUTER_USE_ENTRY };
 const STATE = { bots: BOTS, apps: TEAM_APPS, primaryId: 'bot-a', sessionMap: { 'sess-a': 'bot-a', 'sess-b': 'bot-b' }, messageCount: 2, version: 1 };
 const CATALOG = {
   templates: [
-    { id: 'open-computer-use', name: { en: 'Open Computer Use', zh: 'Open Computer Use 电脑操控' }, description: { en: 'Control your Mac.', zh: '操作 Mac。' }, category: 'computer', icon: 'OC', color: '#111827', transport: 'stdio', serverName: 'ocu', command: '/x/ocu', args: ['mcp'], runtime: 'binary', homepage: 'https://github.com/kadaliao/open-computer-use', featured: true, fields: [{ key: 'OCU_API_KEY', kind: 'secret', label: { en: 'Planner API key (optional)', zh: '规划模型 API Key（可选）' } }] },
+    { id: 'open-computer-use', name: { en: 'Axline', zh: 'Axline 电脑操控' }, description: { en: 'Control your Mac.', zh: '操作 Mac。' }, category: 'computer', icon: 'OC', color: '#111827', transport: 'stdio', serverName: 'axline', command: '/x/axline', args: ['mcp'], runtime: 'binary', homepage: 'https://github.com/kadaliao/axline', featured: true, fields: [{ key: 'OCU_API_KEY', kind: 'secret', label: { en: 'Planner API key (optional)', zh: '规划模型 API Key（可选）' } }] },
     { id: 'fetch', name: { en: 'Fetch', zh: '网页抓取' }, description: { en: 'Fetch any URL.', zh: '抓取任意网址。' }, category: 'search', icon: 'FE', color: '#0ea5e9', transport: 'stdio', serverName: 'fetch', command: 'uvx', args: ['mcp-server-fetch'], runtime: 'uv', homepage: 'https://example.com/fetch', featured: true },
     { id: 'tavily', name: { en: 'Tavily Search', zh: 'Tavily 搜索' }, description: { en: 'Search for agents.', zh: '为 Agent 设计的搜索。' }, category: 'search', icon: 'TV', color: '#7c3aed', transport: 'stdio', serverName: 'tavily', command: 'npx', runtime: 'node', homepage: 'https://example.com/tavily', keyUrl: 'https://app.tavily.com', fields: [{ key: 'TAVILY_API_KEY', kind: 'secret', required: true, label: { en: 'API key', zh: 'API Key' } }] },
     { id: 'filesystem', name: { en: 'Filesystem', zh: '文件系统' }, description: { en: 'Files in folders you allow.', zh: '在允许的文件夹里读写文件。' }, category: 'data', icon: 'FS', color: '#0f766e', transport: 'stdio', serverName: 'files', command: 'npx', runtime: 'node', homepage: 'https://example.com/fs', fields: [{ key: 'dirs', kind: 'path', arg: true, multi: true, required: true, label: { en: 'Allowed folders (one per line)', zh: '允许访问的文件夹（每行一个）' }, default: '/Users/x/Documents', help: { en: 'Absolute paths.', zh: '绝对路径。' } }] },
@@ -204,7 +211,7 @@ const CATALOG = {
   ],
   models: [{ provider: 'p', model: 'm', label: 'P · M' }],
   skills: [{ name: 'pdf', description: 'PDF things' }],
-  ocu: { installed: false, path: '/Users/x/.local/share/ocu/ocu' },
+  axline: { installed: false, path: '/Users/x/.local/share/axline/axline' },
   mcp: true,
   zone: 'Asia/Singapore',
   abilities: [
@@ -429,6 +436,7 @@ function mockFetch(posts = []) {
     }
     if (path.startsWith('/__dsh_bots/state')) return { ok: true, json: async () => STATE };
     if (path.startsWith('/__dsh_bots/catalog')) return { ok: true, json: async () => CATALOG };
+    if (path.startsWith('/__dsh_bots/computer-use')) return { ok: true, json: async () => COMPUTER_USE };
     if (path.startsWith('/__dsh_bots/messages')) return { ok: true, json: async () => ({ items: MESSAGES }) };
     if (path.startsWith('/__dsh_bots/schedules')) return { ok: true, json: async () => ({ items: TASKS }) };
     if (path.startsWith('/__dsh_bots/teams')) return { ok: true, json: async () => TEAMS };
@@ -1109,10 +1117,19 @@ test('0.23: the Apps view lists the team\'s apps once, with who uses each, above
   assert.match(text, /Tavily Search needs: API key/);
   assert.match(text, /Used by Bob/);
   assert.deepEqual(findAll(v.tree, (n) => n.props['data-dsh-bots-app-used'] !== undefined).map((n) => n.props['data-dsh-bots-app-used']), [1, 1]);
-  // The library: Open Computer Use first, then the featured apps and the categories.
-  assert.match(text, /Open Computer Use/);
-  assert.match(text, /Not installed/);
-  assert.match(text, /Install now/);
+  // The library: Harness's Computer Use first, then Axline, then the featured apps and the categories.
+  const [cu] = findAll(v.tree, (n) => n.props['data-dsh-bots-cu']);
+  assert.equal(cu.props['data-dsh-bots-cu'], 'off');
+  assert.match(collect(cu).join(' '), /Computer Use .*Not turned on/);
+  const [ax] = findAll(v.tree, (n) => n.props['data-dsh-bots-axline']);
+  const axText = collect(ax).join(' ');
+  assert.match(axText, /Axline .*Featured .*Not installed/);
+  assert.match(axText, /formerly Open Computer Use/);
+  assert.match(axText, /Install Axline .*Install now/);
+  assert.match(axText, /\/Users\/x\/\.local\/share\/axline\/axline/);
+  assert.deepEqual(findAll(v.tree, (n) => n === cu || n === ax || n.props['data-dsh-bots-gallery-grid']).slice(0, 2), [cu, ax]);
+  // Axline is not listed a second time among the featured apps or under its category.
+  assert.equal(findAll(v.tree, (n) => n.props['data-dsh-bots-template'] === 'open-computer-use').length, 1);
   assert.match(text, /App gallery/);
   assert.match(text, /Featured/);
   assert.match(text, /China/); // the region badge on Amap
@@ -2114,7 +2131,154 @@ async function openBotGallery(botId) {
   return v;
 }
 
-test('apps: Images is featured beside Open Computer Use, installs in one click, and Add turns drawing on for a bot', async () => {
+test('apps: Computer Use of Harness is featured first; its card says what is missing, turns it on and asks macOS for a permission', async () => {
+  const fetchWas = globalThis.fetch;
+  const card = (v) => findAll(v.tree, (n) => n.props['data-dsh-bots-cu'])[0];
+  const show = async (state) => {
+    COMPUTER_USE = { ...COMPUTER_USE_ENTRY, ...state };
+    const v = await openApps();
+    return v;
+  };
+  try {
+    // In this Harness and switched off: one click asks the Host to turn it on. It is no app to add.
+    let v = await openApps();
+    assert.equal(card(v).props['data-dsh-bots-cu'], 'off');
+    let text = collect(card(v)).join(' ');
+    assert.match(text, /Featured/);
+    assert.match(text, /Harness plugin/);
+    assert.match(text, /Turn on Computer Use in Harness/);
+    assert.match(text, /downloads nothing/);
+    assert.match(text, /DSH Computer Use\.app two things: Accessibility and Screen Recording/);
+    assert.equal(findAll(card(v), (n) => n.props['data-dsh-bots-add-app']).length, 0);
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (init?.method === 'POST' && String(url).endsWith('/computer-use/enable')) {
+        v.posts.push({ path: String(url), body: JSON.parse(init.body) });
+        COMPUTER_USE = { ...COMPUTER_USE_ENTRY, enabled: true, loaded: true, permissions: { accessibility: true, screenRecording: false } };
+        return { ok: true, json: async () => ({ ok: true, application: 'applied' }) };
+      }
+      if (init?.method === 'POST' && String(url).endsWith('/computer-use/permission')) {
+        v.posts.push({ path: String(url), body: JSON.parse(init.body) });
+        return { ok: true, json: async () => ({ ok: true }) };
+      }
+      return inner(url, init);
+    };
+    findAll(card(v), (n) => n.props['data-dsh-bots-cu-enable'])[0].props.onClick();
+    await flush();
+    await v.rerender();
+    assert.equal(v.posts.filter((p) => p.path.endsWith('/computer-use/enable')).length, 1);
+    // On, and macOS has not allowed the helper one of its two permissions: the card names it and asks for it.
+    assert.equal(card(v).props['data-dsh-bots-cu'], 'permissions');
+    text = collect(card(v)).join(' ');
+    assert.match(text, /Needs permission/);
+    assert.match(text, /Switch on DSH Computer Use\.app in the privacy settings of macOS/);
+    assert.match(text, /Accessibility .*Allowed/);
+    assert.match(text, /Screen Recording .*Not allowed/);
+    assert.deepEqual(findAll(card(v), (n) => n.props['data-dsh-bots-cu-ask']).map((n) => n.props['data-dsh-bots-cu-ask']), ['screenRecording']);
+    findAll(card(v), (n) => n.props['data-dsh-bots-cu-ask'])[0].props.onClick();
+    await flush();
+    assert.deepEqual(v.posts.find((p) => p.path.endsWith('/computer-use/permission')).body, { permission: 'screenRecording', lang: 'en' });
+    // Searching finds it like any app: by its name, its package or the helper's name.
+    for (const [q, found] of [['computer use', true], ['dsh-cua-bundle', true], ['DSH Computer Use.app', true], ['电脑操控', true], ['tavily', false]]) {
+      findAll(v.tree, (n) => n.props['data-dsh-bots-app-search'])[0].props.onChange({ target: { value: q } });
+      await v.rerender(1);
+      assert.equal(findAll(v.tree, (n) => n.props['data-dsh-bots-cu']).length, found ? 1 : 0, q);
+    }
+    // Axline is found by its name and by its former one, beside Computer Use.
+    for (const q of ['axline', 'open computer', 'ocu']) {
+      findAll(v.tree, (n) => n.props['data-dsh-bots-app-search'])[0].props.onChange({ target: { value: q } });
+      await v.rerender(1);
+      assert.equal(findAll(v.tree, (n) => n.props['data-dsh-bots-axline']).length, 1, q);
+      assert.equal(findAll(v.tree, (n) => n.props['data-dsh-bots-template'] === 'open-computer-use').length, 1, q);
+    }
+    v.hooks.runCleanups();
+    globalThis.fetch = inner;
+
+    // The permissions could not be read: both are asked about, as unknown.
+    v = await show({ enabled: true, loaded: true, permissions: null });
+    assert.equal(card(v).props['data-dsh-bots-cu'], 'permissions');
+    assert.match(collect(card(v)).join(' '), /could not be read/);
+    assert.equal(findAll(card(v), (n) => n.props['data-dsh-bots-cu-ask']).length, 2);
+    v.hooks.runCleanups();
+    // Switched on in a Harness that loads plugins only at its start.
+    v = await show({ enabled: true, loaded: false });
+    assert.equal(card(v).props['data-dsh-bots-cu'], 'restart');
+    assert.match(collect(card(v)).join(' '), /Restart DeepSeek Harness to load it/);
+    v.hooks.runCleanups();
+    // Everything granted, and new conversations start in another mode than the one that has it.
+    const granted = { enabled: true, loaded: true, permissions: { accessibility: true, screenRecording: true } };
+    v = await show({ ...granted, mode: 'standard' });
+    assert.equal(card(v).props['data-dsh-bots-cu'], 'mode');
+    text = collect(card(v)).join(' ');
+    assert.match(text, /Needs PTC mode/);
+    assert.match(text, /New conversations start in “standard” mode; Computer Use works only in PTC mode/);
+    assert.match(text, /Set to PTC/);
+    v.hooks.runCleanups();
+    v = await show({ ...granted, mode: 'ptc' });
+    assert.equal(card(v).props['data-dsh-bots-cu'], 'ready');
+    assert.match(collect(card(v)).join(' '), /Ready .*DSH Computer Use\.app has both permissions/);
+    v.hooks.runCleanups();
+    // A Harness without it says so; one that is no Mac shows no card. No plugin manager: the card says where to turn it on.
+    v = await show({ offered: false });
+    assert.equal(card(v).props['data-dsh-bots-cu'], 'missing');
+    assert.match(collect(card(v)).join(' '), /update Harness/);
+    v.hooks.runCleanups();
+    for (const offered of [true, false]) {
+      v = await show({ offered, canEnable: false });
+      assert.equal(card(v).props['data-dsh-bots-cu'], 'off');
+      assert.equal(findAll(card(v), (n) => n.props['data-dsh-bots-cu-enable']).length, 0);
+      assert.match(collect(card(v)).join(' '), /No plugin manager is at hand here\. In Harness, open Plugins → More → Experimental/);
+      v.hooks.runCleanups();
+    }
+    v = await show({ supported: false });
+    assert.equal(card(v), undefined);
+    v.hooks.runCleanups();
+    // It is in a bot's library too, with nothing to add there either.
+    COMPUTER_USE = { ...COMPUTER_USE_ENTRY };
+    v = await openBotGallery('bot-b');
+    assert.equal(card(v).props['data-dsh-bots-cu'], 'off');
+    v.hooks.runCleanups();
+  } finally {
+    COMPUTER_USE = { ...COMPUTER_USE_ENTRY };
+    globalThis.fetch = fetchWas;
+  }
+});
+
+test('apps: Axline installs in one click; an app added as Open Computer Use reads as Axline, with no warning', async () => {
+  const appsWas = STATE.apps;
+  const fetchWas = globalThis.fetch;
+  try {
+    STATE.apps = [...TEAM_APPS, { id: 'app-ocu', template: 'open-computer-use', name: '', serverName: 'ocu', values: {}, issue: '', usedBy: ['bot-b'] }];
+    let v = await openApps();
+    const [row] = findAll(v.tree, (n) => n.props['data-dsh-bots-app'] === 'app-ocu');
+    assert.match(collect(row).join(' '), /Axline .*mcp__ocu__\*/);
+    // Added already: its card says the program is still missing.
+    let [ax] = findAll(v.tree, (n) => n.props['data-dsh-bots-axline']);
+    assert.match(collect(ax).join(' '), /Added, but the program is not installed yet/);
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (init?.method === 'POST' && String(url).endsWith('/axline/install')) {
+        v.posts.push({ path: String(url), body: JSON.parse(init.body) });
+        CATALOG.axline = { installed: true, path: '/Users/x/.local/share/axline/axline' };
+        return { ok: true, json: async () => ({ ok: true, version: 'v0.9.1', path: CATALOG.axline.path }) };
+      }
+      return inner(url, init);
+    };
+    findAll(ax, (n) => n.props['data-dsh-bots-axline-install'])[0].props.onClick();
+    await flush();
+    await v.rerender();
+    assert.equal(v.posts.filter((p) => p.path.endsWith('/axline/install')).length, 1);
+    [ax] = findAll(v.tree, (n) => n.props['data-dsh-bots-axline']);
+    assert.match(collect(ax).join(' '), /Installed at \/Users\/x\/\.local\/share\/axline\/axline/);
+    v.hooks.runCleanups();
+  } finally {
+    STATE.apps = appsWas;
+    CATALOG.axline = { installed: false, path: '/Users/x/.local/share/axline/axline' };
+    globalThis.fetch = fetchWas;
+  }
+});
+
+test('apps: Images is featured beside Computer Use and Axline, installs in one click, and Add turns drawing on for a bot', async () => {
   const savedTools = BOTS[1].tools;
   const fetchWas = globalThis.fetch;
   try {
@@ -2123,10 +2287,11 @@ test('apps: Images is featured beside Open Computer Use, installs in one click, 
     let v = await openApps();
     let [card] = findAll(v.tree, (n) => n.props['data-dsh-bots-images']);
     assert.equal(card.props['data-dsh-bots-images'], 'missing');
-    // It stands right after the Open Computer Use card, above the other featured apps.
-    const [ocu] = findAll(v.tree, (n) => n.props['data-dsh-bots-ocu']);
-    const order = findAll(v.tree, (n) => n === ocu || n === card || n.props['data-dsh-bots-gallery-grid']);
-    assert.deepEqual(order.slice(0, 2), [ocu, card]);
+    // It stands right after the Computer Use and Axline cards, above the other featured apps.
+    const [cu] = findAll(v.tree, (n) => n.props['data-dsh-bots-cu']);
+    const [ax] = findAll(v.tree, (n) => n.props['data-dsh-bots-axline']);
+    const order = findAll(v.tree, (n) => n === cu || n === ax || n === card || n.props['data-dsh-bots-gallery-grid']);
+    assert.deepEqual(order.slice(0, 3), [cu, ax, card]);
     let text = collect(card).join(' ');
     assert.match(text, /Images/);
     assert.match(text, /Featured/);

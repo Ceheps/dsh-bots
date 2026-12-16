@@ -112,7 +112,8 @@ function fakeHarness() {
 }
 
 const h = fakeHarness();
-const api = apply(h.ctx, {});
+// A Mac, wherever the tests run: Harness's Computer Use is a macOS matter.
+const api = apply(h.ctx, {}, { platform: 'darwin' });
 const call = (name, args, sessionId) => h.tools.get(name).execute(args, sessionId ? { agent: { session: { id: sessionId } } } : {});
 
 test('first run seeds a dispatcher', () => {
@@ -264,13 +265,168 @@ test('timing builder and description', () => {
   assert.equal(describeTiming({ kind: 'every', every_seconds: 7200 }), 'every 2 h');
 });
 
-test('open-computer-use app maps to an mcp-client stdio row', () => {
+test('Axline (formerly Open Computer Use) is featured; an app added under the old name keeps running', async () => {
   const t = templates().find((x) => x.id === 'open-computer-use');
+  assert.deepEqual([t.name.en, t.serverName, t.featured, t.homepage], ['Axline', 'axline', true, 'https://github.com/kadaliao/axline']);
   assert.deepEqual(t.args, ['mcp']);
+  // The keys saved before the rename still apply, under Axline's variables.
+  const fresh = mcpConfigOf({ template: 'open-computer-use', serverName: 'axline', values: { OCU_API_KEY: 'sk-1', OCU_BASE_URL: 'https://api.example.com' } });
+  assert.deepEqual(fresh.env, { AXLINE_API_KEY: 'sk-1', AXLINE_BASE_URL: 'https://api.example.com' });
+  assert.deepEqual(fresh.args, ['mcp']);
+  // An app added as Open Computer Use, with its own command, is still its mcp-client stdio row.
   const c = mcpConfigOf({ template: 'open-computer-use', serverName: 'ocu', config: { command: '/x/ocu' } });
-  assert.equal(c.transport, 'stdio');
-  assert.equal(c.command, '/x/ocu');
-  assert.equal(c.toolCallTimeoutMs, 180000);
+  assert.deepEqual([c.transport, c.serverName, c.command, c.toolCallTimeoutMs], ['stdio', 'ocu', '/x/ocu', 180000]);
+  // The page is told where it is, or where it would be installed.
+  const cat = await api.routes.catalog.get();
+  assert.equal(cat.templates.some((x) => x.id === 'open-computer-use'), true);
+  assert.equal(typeof cat.axline.installed, 'boolean');
+  assert.match(cat.axline.path, /axline|ocu/);
+  assert.equal(typeof api.routes['axline/install'].post, 'function');
+});
+
+test('the Axline install takes this Mac\'s build, checks it against the release\'s checksums, and runs on macOS only', async () => {
+  const { installAxline } = await import('../index.js');
+  const release = (assets) => ({ tag_name: 'v0.9.1', assets: assets.map((name) => ({ name, browser_download_url: `https://dl/${name}` })) });
+  const assets = ['axline-v0.9.1-macos-arm64.tar.gz', 'axline-v0.9.1-macos-x86_64.tar.gz', 'checksums.txt'];
+  const fetched = [];
+  const fake = (rel, sums) => async (url) => {
+    fetched.push(String(url));
+    if (String(url).includes('/releases/latest')) return { ok: true, json: async () => rel };
+    if (String(url).endsWith('checksums.txt')) return { ok: true, text: async () => sums };
+    return { ok: true, arrayBuffer: async () => new TextEncoder().encode('not the real archive').buffer };
+  };
+  const wrong = `${'0'.repeat(64)}  axline-v0.9.1-macos-arm64.tar.gz\n${'1'.repeat(64)}  axline-v0.9.1-macos-x86_64.tar.gz\n`;
+  // A download that does not match its checksum is not installed.
+  await assert.rejects(installAxline({ fetchImpl: fake(release(assets), wrong), arch: 'arm64', platform: 'darwin' }), /axline-v0\.9\.1-macos-arm64\.tar\.gz does not match its checksum: not installed/);
+  assert.deepEqual(fetched.slice(1), ['https://dl/axline-v0.9.1-macos-arm64.tar.gz', 'https://dl/checksums.txt']);
+  // An Intel Mac takes the x86_64 build.
+  fetched.length = 0;
+  await assert.rejects(installAxline({ fetchImpl: fake(release(assets), wrong), arch: 'x64', platform: 'darwin' }), /x86_64\.tar\.gz does not match/);
+  assert.equal(fetched[1], 'https://dl/axline-v0.9.1-macos-x86_64.tar.gz');
+  // A build checksums.txt does not list, a release without this Mac's build, another system.
+  await assert.rejects(installAxline({ fetchImpl: fake(release(assets), `${'0'.repeat(64)}  other.tar.gz\n`), arch: 'arm64', platform: 'darwin' }), /does not list axline-v0\.9\.1-macos-arm64\.tar\.gz/);
+  await assert.rejects(installAxline({ fetchImpl: fake(release(['axline-v0.8.0-macos-arm64.tar.gz']), ''), arch: 'x64', platform: 'darwin' }), /has no macOS x86_64 build/);
+  await assert.rejects(installAxline({ fetchImpl: fake(release(assets), ''), platform: 'linux' }), /Axline runs on macOS only/);
+});
+
+test('Computer Use of Harness: the route says whether it is on, permitted by macOS and in the bots\' mode; one call turns it on, one asks for a permission', async () => {
+  const { COMPUTER_USE } = await import('../lib/apps.mjs');
+  // A Harness plugin, not an MCP server: never an app a bot connects.
+  assert.equal(templates().some((t) => t.id === COMPUTER_USE.id), false);
+  const facts = (v) => [v.supported, v.offered, v.enabled, v.loaded, v.permissions, v.mode, v.canEnable];
+  // No plugin manager at hand: nothing says whether this Harness has it, and nothing is turned on from here.
+  let view = await api.routes['computer-use'].get();
+  assert.deepEqual([view.package, view.helper, view.preset, view.featured], ['@deepseek-ai/dsh-cua-bundle', 'DSH Computer Use.app', 'ptc', true]);
+  assert.deepEqual(facts(view), [true, false, false, false, null, '', false]);
+  const none = await api.routes['computer-use/enable'].post({});
+  assert.deepEqual([none.ok, none.reason], [false, 'no plugin manager is at hand here: turn Computer Use on from the Plugins page of Harness']);
+
+  // As Harness lists the bundle it ships: there to switch on, declared by no profile.
+  const row = { name: COMPUTER_USE.package, official: true, availability: 'installation', version: '0.2.2-rc.5', enabled: false, installed: false, optional: true, removable: false, rows: [], overrides: [] };
+  const calls = [];
+  let outcome = 'applied';
+  let granted = { accessibility: true, screenRecording: false };
+  let statusFails = false;
+  const access = {
+    async systemStatus() {
+      if (statusFails) throw new Error('helper did not start');
+      return { platform: 'darwin', ...granted, helper: { pid: 2 }, parent: { pid: 1 } };
+    },
+    async requestPermission(permission, locale) {
+      calls.push(['ask', permission, locale]);
+      if (permission === 'accessibility') throw new Error('SETTINGS_UNAVAILABLE');
+      return { platform: 'darwin', ...granted, helper: { pid: 2 }, parent: { pid: 1 } };
+    },
+  };
+  let running = null;
+  const pm = {
+    listBundles: async () => [row],
+    async setBundleEnabled(name, enabled) {
+      calls.push(['enable', name, enabled]);
+      if (outcome === 'failed') return { changed: false, application: 'failed', stage: 'enable', target: name, error: { code: 'operation-error', diagnostic: 'profile is read-only' } };
+      row.enabled = enabled;
+      if (outcome === 'applied') running = access;
+      return { changed: true, application: outcome, stage: 'enable', target: name, enabled };
+    },
+  };
+  let presets = { defaultId: 'standard' };
+  const get = h.ctx.get;
+  h.ctx.get = (name) => (name === 'pluginManager' ? pm : name === 'cuaAccess' ? running ?? undefined : name === 'agentPresets' ? presets : get(name));
+  try {
+    view = await api.routes['computer-use'].get();
+    assert.deepEqual(facts(view), [true, true, false, false, null, 'standard', true]);
+    assert.equal(view.version, '0.2.2-rc.5');
+    // Asking for a permission before it runs is refused.
+    const early = await api.routes['computer-use/permission'].post({ permission: 'screenRecording' });
+    assert.deepEqual([early.ok, early.reason], [false, 'Computer Use is not running in this Harness: turn it on first']);
+    // A change Harness refuses says why and leaves it off.
+    outcome = 'failed';
+    const failed = await api.routes['computer-use/enable'].post({});
+    assert.equal(failed.ok, false);
+    assert.match(failed.reason, /operation-error: profile is read-only/);
+    // Switched on in a profile that loads plugins only at its start: on, not running.
+    outcome = 'restart-required';
+    const waiting = await api.routes['computer-use/enable'].post({});
+    assert.deepEqual([waiting.ok, waiting.application], [true, 'restart-required']);
+    assert.deepEqual(facts(waiting.computerUse).slice(1, 5), [true, true, false, null]);
+    // Asked again, nothing is switched twice.
+    const again = await api.routes['computer-use/enable'].post({});
+    assert.deepEqual([again.ok, again.application], [true, 'restart-required']);
+    assert.equal(calls.filter((c) => c[0] === 'enable').length, 2);
+    // Switched on where it loads at once: its permissions are read from the helper.
+    row.enabled = false;
+    outcome = 'applied';
+    const on = await api.routes['computer-use/enable'].post({});
+    assert.deepEqual([on.ok, on.application], [true, 'applied']);
+    assert.deepEqual(calls.at(-1), ['enable', '@deepseek-ai/dsh-cua-bundle', true]);
+    assert.deepEqual(facts(on.computerUse), [true, true, true, true, { accessibility: true, screenRecording: false }, 'standard', true]);
+    // Asking macOS for the missing one goes through Harness, in the page's language; a refusal says why.
+    const asked = await api.routes['computer-use/permission'].post({ permission: 'screenRecording', lang: 'zh' });
+    assert.equal(asked.ok, true);
+    assert.deepEqual(calls.at(-1), ['ask', 'screenRecording', 'zh']);
+    assert.deepEqual(asked.computerUse.permissions, { accessibility: true, screenRecording: false });
+    const refused = await api.routes['computer-use/permission'].post({ permission: 'accessibility', lang: 'fr' });
+    assert.deepEqual(calls.at(-1), ['ask', 'accessibility', 'en']);
+    assert.deepEqual([refused.ok, refused.reason], [false, 'macOS did not open the permission: SETTINGS_UNAVAILABLE']);
+    const wrong = await api.routes['computer-use/permission'].post({ permission: 'camera' });
+    assert.equal(wrong.ok, false);
+    assert.equal(calls.filter((c) => c[0] === 'ask').length, 2);
+    // Granted, and the mode new conversations start in is the one that has it.
+    granted = { accessibility: true, screenRecording: true };
+    presets = { defaultId: 'ptc' };
+    view = await api.routes['computer-use'].get();
+    assert.deepEqual(facts(view), [true, true, true, true, { accessibility: true, screenRecording: true }, 'ptc', true]);
+    // A helper that does not answer leaves the permissions unread, not denied.
+    statusFails = true;
+    assert.equal((await api.routes['computer-use'].get()).permissions, null);
+    statusFails = false;
+    // A Harness whose bundle is not for this machine does not offer it.
+    running = null;
+    row.enabled = false;
+    row.error = { code: 'unsupported-platform' };
+    assert.equal((await api.routes['computer-use'].get()).offered, false);
+    const absent = await api.routes['computer-use/enable'].post({});
+    assert.deepEqual([absent.ok, absent.reason], [false, 'this Harness has no Computer Use: update DeepSeek Harness']);
+    assert.equal(calls.filter((c) => c[0] === 'enable').length, 3);
+  } finally {
+    h.ctx.get = get;
+  }
+});
+
+test('Computer Use of Harness is a matter of macOS: on another system the route says so and nothing is turned on', async () => {
+  // Its own home: a second plugin shares no roster with the first.
+  const before = process.env.DSH_HOME;
+  process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'bots-linux-home-'));
+  let elsewhere;
+  try {
+    elsewhere = apply(fakeHarness().ctx, {}, { platform: 'linux' });
+  } finally {
+    process.env.DSH_HOME = before;
+  }
+  const view = await elsewhere.routes['computer-use'].get();
+  assert.equal(view.supported, false);
+  const r = await elsewhere.routes['computer-use/enable'].post({});
+  assert.deepEqual([r.ok, r.reason], [false, 'Computer Use of Harness runs on macOS only']);
 });
 
 test('persona text for a lone non-dispatcher', () => {
@@ -310,7 +466,7 @@ test('catalog apps fill keys, paths and headers from values', async () => {
   assert.equal(zhLocale.apps.keenable.description, keenEntry.description.zh);
 });
 
-test('the Images plugin is featured beside Open Computer Use: the catalog says whether Harness has it, and one call installs it or switches it on', async () => {
+test('the Images plugin is featured beside Computer Use: the catalog says whether Harness has it, and one call installs it or switches it on', async () => {
   const { IMAGES_PLUGIN } = await import('../lib/apps.mjs');
   // A Harness plugin, not an MCP server: never an app a bot adds.
   assert.equal(templates().some((t) => t.id === IMAGES_PLUGIN.id), false);

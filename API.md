@@ -120,9 +120,9 @@ Catalog = {
   tools: { name, description }[],                               // every tool a conversation has before Bots limits it
   models: ModelRow[], defaultModel: { provider, model } | null, // see Models
   skills: { name, description }[],                              // installed Harness skills
-  ocu: { installed: boolean, path },                            // Open Computer Use
+  axline: { installed: boolean, path },                         // Axline (formerly Open Computer Use; its app id is still `open-computer-use`)
   images: { id, package, ability, tool, name, description, category, icon, color, runtime: 'plugin', homepage, featured,
-            installed, enabled, ready, version, canInstall },   // the Images plugin, featured beside it: in this Harness,
+            installed, enabled, ready, version, canInstall },   // the Images plugin, featured in the app library: in this Harness,
                                                                 // switched on, its tool there to call; canInstall: Harness's plugin manager is at hand
   mcp: boolean,                                                 // Harness has an MCP client
   routerDeny: string[],                                         // what router mode denies the dispatcher's home
@@ -394,7 +394,10 @@ before is kept as `bots.json.bak-0.22`, and each bot's `apps` as it was moved st
 | POST | `apps/save` | `{ app: Partial<App> & ({ id } \| { template }), bots?: string[] }` | `{ ok, app: TeamApp }`. No `id` adds an app (a taken server name gets a number); a masked value keeps the stored one. `bots`, when given, are all the bots to connect it to: the others are disconnected (a chat app: at most one) |
 | POST | `apps/delete` | `{ id }` | `{ ok }`; every bot connected to it is disconnected first |
 | POST | `apps/connect` | `{ botId, appId, on?: false }` | `{ ok, bot }`; `on: false` disconnects. Refused with `code: 'taken'` (and the `botId` that has it) for a chat app connected to another bot, `code: 'full'` past 20 connections |
-| POST | `ocu/install` | `{}` | installs Open Computer Use (at most 5 minutes; `an install is already running` while one runs); bots already using the app start it again. `catalog.ocu` says whether it is installed and where |
+| GET | `computer-use` | – | Harness's own Computer Use (`@deepseek-ai/dsh-cua-bundle`), featured first in the app library: `{ id, package, helper: 'DSH Computer Use.app', preset: 'ptc', name, description, category, icon, color, runtime: 'plugin', featured, supported /* the machine is a Mac */, offered /* this Harness ships it */, enabled /* switched on in Harness */, loaded /* it runs now */, permissions: { accessibility, screenRecording } \| null /* what macOS allows the helper app; null: not read */, mode /* the preset new conversations start on; its tool exists only in conversations on `preset` */, version, canEnable /* Harness's plugin manager is at hand */ }`. Reading the permissions may start the helper and opens no prompt of macOS |
+| POST | `computer-use/enable` | `{}` | switches it on through Harness's plugin manager → `{ ok, application: 'applied' \| 'restart-required', computerUse }` (`computerUse` as above); refused where Harness does not ship it or the machine is no Mac |
+| POST | `computer-use/permission` | `{ permission: 'accessibility' \| 'screenRecording', lang? }` | has Harness ask macOS for it: the privacy pane opens on the Mac that runs Harness, with Harness's guide (in `lang`: `zh`, else English). Asking grants nothing → `{ ok, computerUse }`; refused while Computer Use is not running |
+| POST | `axline/install` | `{}` | installs Axline from its latest GitHub release, the build for this Mac, checked against the release's `checksums.txt` (at most 5 minutes; `an install is already running` while one runs); bots already using the app start it again. `catalog.axline` says whether it is installed and where. Replaces `ocu/install` |
 | POST | `images/install` | `{}` | installs the Images plugin (`@kadaliao/dsh-images`) through Harness's plugin manager, or switches it on when it is installed and off (at most 5 minutes; `an install is already running` while one runs) → `{ ok, application: 'applied' \| 'restart-required', version, images }` (`images` as in `catalog.images`; `restart-required`: it loads when Harness starts again), or `{ ok: false, reason }` |
 
 ## Models

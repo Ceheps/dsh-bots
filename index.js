@@ -2,8 +2,8 @@
  * Host half of the bots bundle: Grok-style bots inside DeepSeek Harness.
  *
  * A bot is a named persona with its own conversation (a DSH Session, its
- * "home"), avatar, skills, tool access, apps (MCP servers, e.g.
- * open-computer-use) and scheduled tasks. One bot is the dispatcher that
+ * "home"), avatar, skills, tool access, apps (MCP servers, e.g. a browser
+ * or GitHub) and scheduled tasks. One bot is the dispatcher that
  * delegates work and schedules tasks.
  *
  * How bots hand work to each other: `bot_send_message` from a bot's home opens
@@ -37,7 +37,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 
 import { createStore, initialsOf, slugify, SKILL_RE, PALETTE, MAX_SKILLS, MAX_SKILLS_ON } from './lib/store.mjs';
-import { catalog as appCatalog, CATEGORIES, IMAGES_PLUGIN, mcpConfigFor } from './lib/apps.mjs';
+import { catalog as appCatalog, CATEGORIES, COMPUTER_USE, IMAGES_PLUGIN, mcpConfigFor } from './lib/apps.mjs';
 import { botsUsing, connectedApps, createAppStore, isChannelApp, MAX_CONNECTIONS, maskApp, unmaskApp } from './lib/app-store.mjs';
 import { planAppsMigration } from './lib/apps-migration.mjs';
 import { ABILITIES, denyFor } from './lib/abilities.mjs';
@@ -115,7 +115,18 @@ export const inject = ['tools'];
 export const name = 'bots';
 
 const R = '/__dsh_bots';
-const OCU_PATHS = [join(homedir(), '.local', 'share', 'ocu', 'ocu'), join(homedir(), '.local', 'bin', 'ocu')];
+/**
+ * Where Axline (formerly open-computer-use, `ocu`) can be: its installer's folder and link, Homebrew's copy, then
+ * the paths of an install from before the rename (its installer now links them to the new files).
+ */
+const AXLINE_PATHS = [
+  join(homedir(), '.local', 'share', 'axline', 'axline'),
+  join(homedir(), '.local', 'bin', 'axline'),
+  '/opt/homebrew/opt/axline/bin/axline',
+  '/usr/local/opt/axline/bin/axline',
+  join(homedir(), '.local', 'share', 'ocu', 'ocu'),
+  join(homedir(), '.local', 'bin', 'ocu'),
+];
 /** DMs one pair of bots may exchange within the window before the next is refused. */
 const PAIR_LIMIT = 16;
 const PAIR_WINDOW_MS = 10 * 60_000;
@@ -162,13 +173,13 @@ function homeDir() {
   return process.env.DSH_HOME && process.env.DSH_HOME !== '' ? process.env.DSH_HOME : join(homedir(), '.dsh');
 }
 
-export function ocuPath() {
-  return OCU_PATHS.find((p) => existsSync(p)) ?? '';
+export function axlinePath() {
+  return AXLINE_PATHS.find((p) => existsSync(p)) ?? '';
 }
 
-/** The app catalog the Apps tab offers, with the open-computer-use path in force. */
+/** The app catalog the Apps tab offers, with the path of Axline in force. */
 export function templates() {
-  return appCatalog(ocuPath()).map(withLogo);
+  return appCatalog(axlinePath()).map(withLogo);
 }
 
 /**
@@ -179,43 +190,56 @@ export function mcpConfigOf(app, bot) {
   return mcpConfigFor(app, templates(), { bot: bot?.handle ?? 'bot' });
 }
 
-const OCU_REPO = 'kadaliao/open-computer-use';
+const AXLINE_REPO = 'kadaliao/axline';
 
 /**
- * Install the latest open-computer-use release: download its macOS tarball,
- * unpack it and run its own install.sh (→ ~/.local/share/ocu, ~/.local/bin/ocu).
- * @returns {{version: string, path: string, log: string}}
+ * Install the latest Axline release: download its macOS archive for this Mac, check it against the release's
+ * `checksums.txt` when there is one, unpack it and run its own install.sh (→ ~/.local/share/axline,
+ * ~/.local/bin/axline; an install from before the rename is linked to the new files).
+ * @returns {Promise<{version: string, path: string, log: string}>}
  */
-export async function installOcu({ signal, fetchImpl = fetch } = {}) {
-  if (process.platform !== 'darwin') throw new Error('Open Computer Use runs on macOS only');
+export async function installAxline({ signal, fetchImpl = fetch, arch = process.arch, platform = process.platform } = {}) {
+  if (platform !== 'darwin') throw new Error('Axline runs on macOS only');
   const { mkdtempSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { execFile } = await import('node:child_process');
+  const { createHash } = await import('node:crypto');
   const run = (cmd, args, opts = {}) =>
     new Promise((resolve, reject) =>
       execFile(cmd, args, { timeout: 120_000, maxBuffer: 4 * 1024 * 1024, ...opts }, (error, stdout, stderr) =>
         error ? reject(new Error(`${cmd} failed: ${String(stderr || error.message).trim().slice(0, 400)}`)) : resolve(String(stdout)),
       ),
     );
-  const res = await fetchImpl(`https://api.github.com/repos/${OCU_REPO}/releases/latest`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'dsh-bots' }, signal });
+  const res = await fetchImpl(`https://api.github.com/repos/${AXLINE_REPO}/releases/latest`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'dsh-bots' }, signal });
   if (!res.ok) throw new Error(`GitHub answered ${res.status} for the latest release`);
   const release = await res.json();
-  const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
-  const asset = (release.assets ?? []).find((a) => /macos/i.test(a.name) && a.name.includes(arch) && a.name.endsWith('.tar.gz'));
-  if (!asset) throw new Error(`release ${release.tag_name} has no macOS ${arch} build`);
+  // Releases name the Intel build x86_64 (from 0.9.0); Node calls it x64.
+  const names = arch === 'arm64' ? ['arm64'] : ['x86_64', 'x64'];
+  const assets = release.assets ?? [];
+  const asset = assets.find((a) => /macos/i.test(a.name) && names.some((n) => a.name.includes(`-${n}`)) && a.name.endsWith('.tar.gz'));
+  if (!asset) throw new Error(`release ${release.tag_name} has no macOS ${names[0]} build`);
   const bin = await fetchImpl(asset.browser_download_url, { signal, redirect: 'follow' });
   if (!bin.ok) throw new Error(`download failed (${bin.status})`);
-  const work = mkdtempSync(join(tmpdir(), 'dsh-bots-ocu-'));
+  const bytes = Buffer.from(await bin.arrayBuffer());
+  const sums = assets.find((a) => a.name === 'checksums.txt');
+  if (sums) {
+    const got = await fetchImpl(sums.browser_download_url, { signal, redirect: 'follow' });
+    if (!got.ok) throw new Error(`checksums.txt could not be downloaded (${got.status})`);
+    const line = String(await got.text()).split(/\r?\n/).map((l) => l.trim().split(/\s+\*?/)).find((parts) => parts[1] === asset.name);
+    if (!line) throw new Error(`checksums.txt of ${release.tag_name} does not list ${asset.name}`);
+    if (createHash('sha256').update(bytes).digest('hex') !== line[0].toLowerCase()) throw new Error(`${asset.name} does not match its checksum: not installed`);
+  }
+  const work = mkdtempSync(join(tmpdir(), 'dsh-bots-axline-'));
   try {
     const tgz = join(work, asset.name);
-    writeFileSync(tgz, Buffer.from(await bin.arrayBuffer()));
+    writeFileSync(tgz, bytes);
     await run('tar', ['xzf', tgz, '-C', work]);
     const dirName = asset.name.replace(/\.tar\.gz$/, '');
     const script = join(work, dirName, 'install.sh');
     if (!existsSync(script)) throw new Error('the release has no install.sh');
     const log = await run('/bin/sh', [script], { cwd: join(work, dirName) });
-    const path = ocuPath();
-    if (!path) throw new Error('install.sh finished but ~/.local/share/ocu/ocu is missing');
+    const path = axlinePath();
+    if (!path) throw new Error('install.sh finished but ~/.local/share/axline/axline is missing');
     return { version: release.tag_name, path, log };
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -239,13 +263,16 @@ const service = (ctx, name) => {
  * @param {object} ctx
  * @param {object} config
  * @param {{loadConnector?: (kind: string) => Promise<object>, typingEveryMs?: number, now?: () => number,
- *   setTimeout?: Function, clearTimeout?: Function}} [deps] - for tests: a stand-in chat connector; the clock and
- *   the timers the task watchdog (status checks, retries after temporary errors) runs on.
+ *   setTimeout?: Function, clearTimeout?: Function, platform?: string}} [deps] - for tests: a stand-in chat connector;
+ *   the clock and the timers the task watchdog (status checks, retries after temporary errors) runs on; the
+ *   operating system Harness runs on.
  */
 export function apply(ctx, config, deps = {}) {
   const cfg = config && typeof config === 'object' ? config : {};
   const dir = join(homeDir(), 'cache', 'bots');
   const nowMs = deps.now ?? Date.now;
+  // The machine Harness runs on; a test names another one.
+  const platform = deps.platform ?? process.platform;
   const setTimer = deps.setTimeout ?? setTimeout;
   const clearTimer = deps.clearTimeout ?? clearTimeout;
   const store = createStore(dir);
@@ -4630,6 +4657,82 @@ export function apply(ctx, config, deps = {}) {
     // Installed and on, with its tool still missing: it loads when Harness starts again.
     return { ok: true, application: images.ready ? 'applied' : 'restart-required', version: images.version || String(result?.version ?? ''), images };
   }
+  /**
+   * Computer Use of Harness itself, as the app library features it. `supported`: this machine is a Mac;
+   * `offered`: this Harness ships it; `enabled`: switched on in Harness; `loaded`: its provider runs now;
+   * `permissions`: what macOS grants its helper app (null: not read); `mode`: the preset new conversations
+   * start on (its tool exists only in conversations on `preset`). `canEnable`: Harness's plugin manager is at hand.
+   * Reading the permissions may start the helper, and opens no prompt of macOS.
+   */
+  async function computerUseState() {
+    const pm = service(ctx, 'pluginManager');
+    let row = null;
+    try {
+      row = typeof pm?.listBundles === 'function' ? ((await pm.listBundles()) ?? []).find((b) => b?.name === COMPUTER_USE.package) ?? null : null;
+    } catch {
+      row = null;
+    }
+    const access = service(ctx, 'cuaAccess');
+    const loaded = typeof access?.systemStatus === 'function';
+    let permissions = null;
+    if (loaded) {
+      let timer;
+      try {
+        const status = await Promise.race([access.systemStatus(), new Promise((_, reject) => (timer = setTimeout(() => reject(new Error('timeout')), 4000)))]);
+        if (status?.platform === 'darwin') permissions = { accessibility: status.accessibility === true, screenRecording: status.screenRecording === true };
+      } catch {
+        permissions = null;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    let mode = '';
+    try {
+      mode = String(service(ctx, 'agentPresets')?.defaultId ?? '');
+    } catch {
+      mode = '';
+    }
+    return {
+      ...COMPUTER_USE,
+      supported: platform === 'darwin',
+      offered: loaded || (Boolean(row) && row.availability !== 'missing' && row.error?.code !== 'unsupported-platform'),
+      enabled: loaded || row?.enabled === true,
+      loaded,
+      permissions,
+      mode,
+      version: typeof row?.version === 'string' ? row.version : '',
+      canEnable: typeof pm?.setBundleEnabled === 'function',
+    };
+  }
+  /** Switch Harness's Computer Use on. `application`: `applied` when it runs now, `restart-required` when it loads at the next start of Harness. */
+  async function enableComputerUse() {
+    const pm = service(ctx, 'pluginManager');
+    const before = await computerUseState();
+    if (!before.supported) return { ok: false, reason: 'Computer Use of Harness runs on macOS only' };
+    if (before.enabled) return { ok: true, application: before.loaded ? 'applied' : 'restart-required', computerUse: before };
+    // Without the plugin manager nothing says whether this Harness has it: the Plugins page does.
+    if (!before.canEnable) return { ok: false, reason: 'no plugin manager is at hand here: turn Computer Use on from the Plugins page of Harness' };
+    if (!before.offered) return { ok: false, reason: 'this Harness has no Computer Use: update DeepSeek Harness' };
+    const result = await pm.setBundleEnabled(COMPUTER_USE.package, true);
+    if (result && result.application !== 'applied' && result.application !== 'restart-required') return { ok: false, reason: pluginChangeFailure(result) };
+    const computerUse = await computerUseState();
+    return { ok: true, application: computerUse.loaded ? 'applied' : 'restart-required', computerUse };
+  }
+  /**
+   * Have Harness ask macOS for one permission of the helper app: on the Mac that runs Harness, the privacy pane
+   * opens with Harness's guide beside it. Asking grants nothing: the person switches the helper on there.
+   */
+  async function requestComputerUsePermission(permission, lang) {
+    if (permission !== 'accessibility' && permission !== 'screenRecording') return { ok: false, reason: 'permission is accessibility or screenRecording' };
+    const access = service(ctx, 'cuaAccess');
+    if (typeof access?.requestPermission !== 'function') return { ok: false, reason: 'Computer Use is not running in this Harness: turn it on first' };
+    try {
+      await access.requestPermission(permission, lang === 'zh' ? 'zh' : 'en');
+    } catch (error) {
+      return { ok: false, reason: `macOS did not open the permission: ${error?.message ?? error}` };
+    }
+    return { ok: true, computerUse: await computerUseState() };
+  }
   /** The prompt an avatar is drawn from: who the bot is, as a flat, legible profile picture. */
   function avatarPrompt(bot, extra) {
     const who = [bot.name, bot.bio, bot.persona.split(/\n/)[0]].filter(Boolean).join(' — ').slice(0, 500);
@@ -5802,7 +5905,7 @@ export function apply(ctx, config, deps = {}) {
       defaultModel = null;
     }
     const skills = await dshSkills();
-    const ocu = ocuPath();
+    const axline = axlinePath();
     return {
       templates: templates(),
       categories: CATEGORIES,
@@ -5811,13 +5914,13 @@ export function apply(ctx, config, deps = {}) {
       // Magpie's skill library on this machine (Bots 0.17.2): the panel offers it as a source.
       magpie: magpieLibraryDir(magpieAt) ? { root: magpieLibraryDir(magpieAt) } : null,
       imageGen: imageGenAvailable(),
-      // The Images plugin, featured in the Apps tab beside Open Computer Use.
+      // The Images plugin, featured in the Apps tab beside Harness's Computer Use (the `computer-use` route) and Axline.
       images: await imagesState(),
       tools: toolRows,
       models,
       defaultModel,
       skills: skills.map((s) => ({ name: s.name, description: String(s.description ?? '').slice(0, 300) })),
-      ocu: { installed: ocu !== '', path: ocu || OCU_PATHS[0] },
+      axline: { installed: axline !== '', path: axline || AXLINE_PATHS[0] },
       mcp: Boolean(mcpClient),
       // Off for a router dispatcher unless its bot lists them in `tools.routerAllow`.
       routerDeny: [...ROUTER_DENY],
@@ -6422,8 +6525,8 @@ export function apply(ctx, config, deps = {}) {
     return out;
   }
 
-  let ocuInstalling = false;
   let imagesInstalling = false;
+  let axlineInstalling = false;
   // --- skills from elsewhere -------------------------------------------------------
   const skillDir = join(dir, 'skills');
   /** Import one skill (local folder, GitHub folder or URL) as a bot skill object, files kept under the cache. */
@@ -7170,12 +7273,17 @@ export function apply(ctx, config, deps = {}) {
         return { ok: true, bot: publicBot(clearPicture(bot)) };
       },
     },
-    'ocu/install': {
+    // Harness's own Computer Use, featured in the app library: its state there, read when the library shows.
+    'computer-use': { get: () => computerUseState() },
+    'computer-use/enable': { post: () => enableComputerUse() },
+    'computer-use/permission': { post: (body) => requestComputerUsePermission(String(body?.permission ?? ''), String(body?.lang ?? '')) },
+    // Axline, featured beside it: one install serves every bot connected to the app.
+    'axline/install': {
       post: async () => {
-        if (ocuInstalling) return { ok: false, reason: 'an install is already running' };
-        ocuInstalling = true;
+        if (axlineInstalling) return { ok: false, reason: 'an install is already running' };
+        axlineInstalling = true;
         try {
-          const result = await installOcu({ signal: AbortSignal.timeout(300_000) });
+          const result = await installAxline({ signal: AbortSignal.timeout(300_000), platform });
           // Bots already running with the app retry it now instead of at their next start.
           const live = agents();
           for (const bot of store.list()) {
@@ -7185,9 +7293,9 @@ export function apply(ctx, config, deps = {}) {
             uninstall(bot.sessionId);
             reconcile(agent);
           }
-          return { ok: true, version: result.version, path: result.path, ocu: { installed: true, path: result.path } };
+          return { ok: true, version: result.version, path: result.path, axline: { installed: true, path: result.path } };
         } finally {
-          ocuInstalling = false;
+          axlineInstalling = false;
         }
       },
     },

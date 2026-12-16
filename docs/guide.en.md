@@ -6,7 +6,7 @@ This is the full guide to Bots. For the overview, see the [project home](../READ
 
 - Teams: [Hire a whole team in one click](#hire-a-whole-team-in-one-click) · [An example](#an-example-one-person-company)
 - Day to day: [The chat and threads](#the-chat-reply-to-a-message-to-open-a-thread) · [The board](#the-board-every-request-as-a-card-filed-under-projects) · [Tasks](#tasks-delegated-work-in-conversations-of-their-own) · [Topics](#topics-conversations-that-dont-grow-forever) · [Memory](#memory) · [Usage](#usage)
-- Setting up bots: [Abilities, skills, apps, scheduled tasks](#built-on-what-harness-already-does) · [Each bot on its own model](#each-bot-on-its-own-model) · [Open Computer Use](#open-computer-use) · [Images](#images)
+- Setting up bots: [Abilities, skills, apps, scheduled tasks](#built-on-what-harness-already-does) · [Each bot on its own model](#each-bot-on-its-own-model) · [Computer Use and Axline](#computer-use-and-axline) · [Images](#images)
 - Elsewhere: [The phone app](#bots-on-your-phone) · [Feishu, Telegram, Slack, Discord](#message-your-team-from-feishu-telegram-slack-or-discord) · [GitHub issues](#hand-work-out-from-github-issues)
 - The rest: [How it works](#how-it-works) · [What it stores and sends](#what-it-stores-and-sends) · [Install](#install) · [Updates](#updates) · [Limits](#limits)
 
@@ -472,13 +472,14 @@ A bot works in ordinary Harness conversations, so everything Harness can do, a b
 | Team & office | Feishu / Lark 🔑, Telegram 🔑, Slack 🔑 and Discord 🔑 (chat apps, below), GitHub Issues 🔑 ([below](#hand-work-out-from-github-issues)), Feishu / Lark Open Platform 🔑, Notion 🔑, Slack workspace 🔑, Memory |
 | Build & ship | GitHub 🔑, Git, Supabase 🔑, Sentry 🔑, Context7 Docs |
 | Research & content | Exa, Keenable, Tavily 🔑, Brave 🔑, Firecrawl 🔑 |
-| Computer & browser | Open Computer Use (operate macOS apps), Playwright |
+| Computer & browser | Axline (operate macOS apps; formerly Open Computer Use), Playwright |
 | Data | PostgreSQL 🔑, SQLite |
 | Maps & local | Amap 🔑, Baidu Maps 🔑 |
 | Custom | Any local (stdio) or remote (Streamable HTTP) MCP server |
 
-  Two are featured at the top, each with a one-click install: [Open Computer Use](#open-computer-use) and
-  [Images](#images).
+  Featured at the top: Harness's own [Computer Use](#computer-use-and-axline), [Axline](#computer-use-and-axline)
+  and [Images](#images). Computer Use and Images are Harness plugins, so no bot connects them one by one; Axline is
+  an app, connected to the bots that use it.
 
   ![Apps](https://raw.githubusercontent.com/kadaliao/dsh-bots/main/docs/en-apps.png)
 
@@ -929,17 +930,39 @@ and the team takes it:
   this message]`. GitHub Issues polls instead:
   each repository is a chat, each issue a thread, and its cursors are kept in `channels.json`.
 
-## Open Computer Use
+## Computer Use and Axline
 
-[open-computer-use](https://github.com/kadaliao/open-computer-use) lets a bot operate macOS apps through
-the accessibility tree. Click **Install now** on its card under **Apps**, then grant **DeepSeek Harness** Accessibility
-permission and restart it.
+Bots can operate macOS apps (read windows, click, type, take screenshots) in two ways, the first two cards of the
+app library. Use either, or both.
+
+**Computer Use** comes with DeepSeek Harness. It is a Harness plugin rather than an MCP server, so there is nothing
+to add and no bot connects it one by one. Its card checks which step is still missing and tells you:
+
+1. **Turn it on.** Harness ships it switched off. Click **Turn on** on the card, or turn it on in Harness under
+   **Plugins → More → Experimental**.
+2. **Permissions.** It works through `DSH Computer Use.app`, and macOS has to allow that app two things:
+   Accessibility and Screen Recording. For one that is missing the card has **Request permission**: it opens
+   System Settings and a guide on the Mac that runs Harness, where you switch `DSH Computer Use.app` on.
+3. **PTC mode.** Computer Use works only in conversations in PTC mode. When new conversations start in another
+   mode the card says so: in Harness, open **Plugins → Computer Use** and choose **Set to PTC**. That changes the
+   mode every new conversation starts in, not only the bots'. A bot has it from its next new topic or task; a
+   conversation that began earlier keeps its mode.
+
+With all three done the card says **Ready**. The first time a bot opens an app, Harness asks you whether to allow it.
+
+**[Axline](https://github.com/kadaliao/axline)** (formerly Open Computer Use) is an MCP server that shows an app to
+the model as short lines of text. It needs no PTC mode and works with older versions of Harness too. Click
+**Install now** on its card: it downloads the build for this Mac from the latest GitHub release, checks it against
+the release's checksums and installs it to `~/.local/share/axline` (a Homebrew install is found too). Then grant
+**DeepSeek Harness** Accessibility (and Screen Recording, for screenshots), add the app and connect it to the bots
+that use it. An app added as Open Computer Use keeps working and now reads as Axline; its planner key is needed only
+by the `run_task` tool.
 
 ## Images
 
 [Images](https://github.com/kadaliao/dsh-images) (`@kadaliao/dsh-images`) gives the bots a `generate_image`
 tool, on your provider's image model: pictures, posters, GIFs, and the bots' AI avatars. It is featured in the
-gallery beside Open Computer Use. It is a Harness plugin rather than an MCP server, so one install serves every
+gallery beside Computer Use and Axline. It is a Harness plugin rather than an MCP server, so one install serves every
 bot: click **Install now** on its card and Harness's plugin manager installs it from npm (a card that says
 **Turned off** switches it back on instead). Then open the **Images** panel in the sidebar and choose the image
 model under **Settings**. Harness may pick a release a little older than the newest when the newest is only

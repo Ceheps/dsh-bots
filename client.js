@@ -7913,19 +7913,44 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       return { add, edit, dialogs, busy };
     }
 
-    /** Installing Open Computer Use and the Images plugin: one install serves every bot. */
+    /** Harness's own Computer Use as the Host reads it (`computer-use`); `force` reads it again. */
+    const loadComputerUse = (force = false) => loadOnce('computerUse', 'computer-use', force);
+
+    /** Turning Harness's Computer Use on, installing Axline and the Images plugin: each serves every bot. */
     function useInstalls({ t, toast }) {
+      const [cuBusy, setCuBusy] = useState(false);
       const [installing, setInstalling] = useState(false);
-      const [imagesInstalling, setImagesInstalling] = useState(false);
-      const installOcu = () => {
+      const installAxline = () => {
         setInstalling(true);
-        void postJson('ocu/install', {})
+        void postJson('axline/install', {})
           .then((r) => {
             if (r?.ok) toast(t('ocuInstallDone', { version: r.version ?? '' }));
             else toast(r?.reason || t('ocuInstallFailed'), 'error');
             return loadCatalog(true);
           })
           .finally(() => setInstalling(false));
+      };
+      const [imagesInstalling, setImagesInstalling] = useState(false);
+      const enableComputerUse = () => {
+        setCuBusy(true);
+        void postJson('computer-use/enable', {})
+          .then((r) => {
+            if (r?.ok) toast(t(r.application === 'restart-required' ? 'cuEnabledRestart' : 'cuEnabled'));
+            else toast(r?.reason || t('actionFailed'), 'error');
+            return loadComputerUse(true);
+          })
+          .finally(() => setCuBusy(false));
+      };
+      // macOS's privacy pane opens on the Mac that runs Harness, with Harness's guide: the person switches the helper on there.
+      const askPermission = (permission) => {
+        setCuBusy(true);
+        void postJson('computer-use/permission', { permission, lang: langOf(t) })
+          .then((r) => {
+            if (r?.ok) toast(t('cuAsked'));
+            else toast(r?.reason || t('actionFailed'), 'error');
+            return loadComputerUse(true);
+          })
+          .finally(() => setCuBusy(false));
       };
       const installImages = () => {
         setImagesInstalling(true);
@@ -7937,7 +7962,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           })
           .finally(() => setImagesInstalling(false));
       };
-      return { installing, installOcu, imagesInstalling, installImages };
+      return { cuBusy, enableComputerUse, askPermission, installing, installAxline, imagesInstalling, installImages };
     }
 
     /**
@@ -7946,7 +7971,13 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
      * `images`: props of the Images card, whose Add is a bot's (its drawing ability), or null.
      */
     function AppGallery({ t, lang, catalog, added, busy, onAdd, installs, images: imagesProps, head }) {
+      const s = useStore();
       const entries = Array.isArray(catalog?.templates) ? catalog.templates : [];
+      // Harness's own Computer Use: its state is the Host's, read whenever the library shows.
+      useEffect(() => {
+        void loadComputerUse(true);
+      }, []);
+      const cu = s.computerUse && typeof s.computerUse === 'object' && s.computerUse.supported === true ? s.computerUse : null;
       const categories = Array.isArray(catalog?.categories) ? catalog.categories : [];
       const [q, setQ] = useState('');
       const [cat, setCat] = useState('all');
@@ -7954,31 +7985,36 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const needle = q.trim().toLowerCase();
       const catLabel = (id) => pick(categories.find((c) => c.id === id), lang) || id;
       const matches = (e) => !needle || [e.id, e.serverName, pick(e.name, 'en'), pick(e.name, 'zh'), pick(e.description, 'en'), pick(e.description, 'zh'), catLabel(e.category)].some((s) => str(s).toLowerCase().includes(needle));
-      const ocuEntry = entries.find((e) => e.id === 'open-computer-use');
       const card = (e) => h(AppCard, { key: e.id, t, lang, entry: e, added: added.has(e.id) && !e.custom, busy, onAdd: () => onAdd(e), region: e.region === 'cn' ? t('regionCn') : '' });
       const grid = (list) => h('div', { 'data-dsh-bots-gallery-grid': true, style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(232px, 1fr))', gap: 10 } }, list.map(card));
       const subhead = (text, n) => h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 6, fontSize: SMALL, fontWeight: 700, color: C.primary, margin: '6px 0 0' } }, text, n !== undefined ? h('span', { style: { fontSize: TINY, fontWeight: 500, color: C.faint } }, n) : null);
-      const ocuCard = ocuEntry ? h(OcuCard, { t, lang, entry: ocuEntry, ocu: catalog?.ocu, added: added.has('open-computer-use'), busy, installing: installs.installing, onAdd: () => onAdd(ocuEntry), onInstall: installs.installOcu, onRecheck: () => void loadCatalog(true) }) : null;
+      // Axline, an app teams add (its id is from before its rename), featured right after Harness's own Computer Use.
+      const axEntry = entries.find((e) => e.id === 'open-computer-use');
+      const rest = (list) => list.filter((e) => e !== axEntry);
+      const axCard = axEntry ? h(AxlineCard, { t, lang, entry: axEntry, ocu: catalog?.axline, added: added.has(axEntry.id), busy, installing: installs.installing, onAdd: () => onAdd(axEntry), onInstall: installs.installAxline, onRecheck: () => void loadCatalog(true) }) : null;
+      const cuCard = cu ? h(ComputerUseCard, { t, lang, cu, busy: installs.cuBusy, onEnable: installs.enableComputerUse, onAsk: installs.askPermission, onRecheck: () => void loadComputerUse(true) }) : null;
       const imagesCard = images ? h(ImagesCard, { t, lang, images, busy, installing: installs.imagesInstalling, onInstall: installs.installImages, onRecheck: () => void loadCatalog(true), ...(imagesProps ?? {}) }) : null;
       const column = (...children) => h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } }, ...children);
       let gallery;
       if (entries.length === 0) gallery = h('div', { style: { fontSize: SMALL, color: C.faint } }, catalog ? t('noTemplates') : t('loading'));
       else if (needle) {
-        const found = entries.filter(matches);
-        if (images && matches({ ...images, serverName: images.package })) gallery = column(imagesCard, found.length ? grid(found) : null);
+        const found = rest(entries.filter(matches));
+        const plugins = [cu && matches({ ...cu, serverName: `${cu.package} ${cu.helper}` }) ? cuCard : null, axEntry && matches({ ...axEntry, serverName: `${axEntry.serverName} ocu open computer use` }) ? axCard : null, images && matches({ ...images, serverName: images.package }) ? imagesCard : null].filter(Boolean);
+        if (plugins.length) gallery = column(...plugins, found.length ? grid(found) : null);
         else gallery = found.length ? grid(found) : h('div', { style: { fontSize: SMALL, color: C.faint, padding: '16px 0' } }, t('noAppMatch', { q: q.trim() }));
-      } else if (cat === 'featured') gallery = column(ocuCard, imagesCard, grid(entries.filter((e) => e.featured && e.id !== 'open-computer-use')));
-      else if (cat !== 'all') gallery = column(cat === 'computer' ? ocuCard : null, images && cat === images.category ? imagesCard : null, grid(entries.filter((e) => e.category === cat && e.id !== 'open-computer-use')));
+      } else if (cat === 'featured') gallery = column(cuCard, axCard, imagesCard, grid(rest(entries.filter((e) => e.featured))));
+      else if (cat !== 'all') gallery = column(cu && cat === cu.category ? cuCard : null, axEntry && cat === axEntry.category ? axCard : null, images && cat === images.category ? imagesCard : null, grid(rest(entries.filter((e) => e.category === cat))));
       else
         gallery = column(
           subhead(t('featured')),
-          ocuCard,
+          cuCard,
+          axCard,
           imagesCard,
-          grid(entries.filter((e) => e.featured && e.id !== 'open-computer-use')),
+          grid(rest(entries.filter((e) => e.featured))),
           categories
             .filter((c) => entries.some((e) => e.category === c.id))
             .map((c) => {
-              const list = entries.filter((e) => e.category === c.id && e.id !== 'open-computer-use');
+              const list = rest(entries.filter((e) => e.category === c.id));
               return list.length ? h('div', { key: c.id, style: { display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8 } }, subhead(pick(c, lang), list.length), grid(list)) : null;
             }),
         );
@@ -8448,11 +8484,89 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       );
     }
 
-    /** Open Computer Use, featured: whether the program is on this Mac, and a one-click install. */
-    function OcuCard({ t, lang, entry, ocu, added, busy, installing, onAdd, onInstall, onRecheck }) {
+    /**
+     * Computer Use of Harness itself, featured first: whether this Harness has it switched on, whether macOS lets
+     * its helper app see and operate the screen, and whether the bots' conversations are in the mode that has it.
+     * It is no app to add: once ready, every conversation in that mode has it.
+     */
+    function ComputerUseCard({ t, lang, cu, busy, onEnable, onAsk, onRecheck }) {
+      const perms = cu.permissions && typeof cu.permissions === 'object' ? cu.permissions : null;
+      const PERMISSIONS = ['accessibility', 'screenRecording'];
+      const missing = PERMISSIONS.filter((k) => perms?.[k] !== true);
+      // Without Harness's plugin manager nothing says whether this Harness has it: the card points at the Plugins page.
+      const state = !cu.offered && cu.canEnable ? 'missing' : !cu.enabled ? 'off' : !cu.loaded ? 'restart' : missing.length ? 'permissions' : str(cu.mode) && cu.mode !== cu.preset ? 'mode' : 'ready';
+      const badge = { ready: [C.ok, 'cuReadyBadge'], missing: [C.warn, 'cuMissing'], off: [C.warn, 'cuOff'], restart: [C.warn, 'imagesRestart'], permissions: [C.warn, 'cuNeedsPermission'], mode: [C.warn, 'cuNeedsMode'] }[state];
+      const helper = str(cu.helper);
+      const spinner = h('span', { className: 'dshb-spinner', style: { borderColor: 'rgba(255,255,255,.35)', borderTopColor: '#fff' } });
+      const recheck = h(Btn, { size: 'sm', kind: 'ghost', disabled: busy, onClick: onRecheck, 'data-dsh-bots-cu-recheck': true }, t('ocuRecheck'));
+      const box = (title, actions, ...lines) =>
+        h(
+          'div',
+          { style: { fontSize: SMALL, color: C.muted, padding: '9px 11px', borderRadius: 9, background: C.base, border: `1px solid ${C.border1}`, display: 'flex', flexDirection: 'column', gap: 4 } },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } }, h('div', { style: { fontWeight: 600, color: C.primary, flex: 1 } }, title), actions),
+          lines.map((line, i) => h('div', { key: i }, line)),
+        );
+      // One line per permission of macOS: allowed, or the button that opens its pane on the Mac running Harness.
+      const permissionRow = (k) =>
+        h(
+          'div',
+          { key: k, 'data-dsh-bots-cu-permission': k, style: { display: 'flex', alignItems: 'center', gap: 8 } },
+          h('span', { style: { fontWeight: 600, color: C.primary } }, t(k === 'accessibility' ? 'cuAccessibility' : 'cuScreenRecording')),
+          h('span', { style: { flex: 1 } }, t(k === 'accessibility' ? 'cuAccessibilityUse' : 'cuScreenRecordingUse')),
+          perms?.[k] === true
+            ? h(Badge, { color: C.ok }, Icon.check(10), t('cuAllowed'))
+            : [
+                h(Badge, { key: 'b', color: C.warn }, t(perms ? 'cuNotAllowed' : 'cuUnknown')),
+                h(Btn, { key: 'a', size: 'sm', kind: 'primary', disabled: busy, onClick: () => onAsk(k), 'data-dsh-bots-cu-ask': k }, t('cuAsk')),
+              ],
+        );
       return h(
         'div',
-        { className: 'dshb-card', 'data-dsh-bots-template': entry.id, 'data-dsh-bots-ocu': true, style: { display: 'flex', flexDirection: 'column', gap: 10, background: `linear-gradient(135deg, ${tint(C.label, 12)}, ${C.layer1} 60%)`, borderColor: tint(C.label, 35), padding: '14px 16px' } },
+        { className: 'dshb-card', 'data-dsh-bots-template': cu.id, 'data-dsh-bots-cu': state, style: { display: 'flex', flexDirection: 'column', gap: 10, background: `linear-gradient(135deg, ${tint(C.label, 12)}, ${C.layer1} 60%)`, borderColor: tint(C.label, 35), padding: '14px 16px' } },
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'center', gap: 12 } },
+          h(AppIcon, { entry: cu, size: 46 }),
+          h(
+            'div',
+            { style: { flex: 1, minWidth: 0 } },
+            h(
+              'div',
+              { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+              h('span', { style: { fontWeight: 700, fontSize: 14.5 } }, pick(cu.name, lang)),
+              h(Badge, { color: C.label }, Icon.star(10), t('featured')),
+              h(Badge, { color: badge[0], title: cu.version ? `${str(cu.package)} ${cu.version}` : str(cu.package) }, t(badge[1])),
+              h('span', { className: 'dshb-mono', style: { fontSize: 11, color: C.faint } }, runtimeLabel(t, cu)),
+            ),
+            h('div', { style: { fontSize: SMALL, color: C.muted, marginTop: 3, lineHeight: 1.5 } }, `${pick(cu.description, lang)} ${t('cuBlurb')}`),
+          ),
+        ),
+        state === 'missing'
+          ? box(t('cuMissingTitle'), recheck, t('cuMissingWhat'))
+          : state === 'off'
+            ? box(
+                t('cuOffTitle'),
+                cu.canEnable
+                  ? [h('span', { key: 'r' }, recheck), h(Btn, { key: 'e', size: 'sm', kind: 'primary', icon: busy ? spinner : Icon.check(12), disabled: busy, onClick: onEnable, 'data-dsh-bots-cu-enable': true }, t('imagesTurnOn'))]
+                  : recheck,
+                t(cu.canEnable ? 'cuOffWhat' : 'cuOffNoManager'),
+                t('cuOffThen', { helper }),
+              )
+            : state === 'restart'
+              ? box(t('cuRestartTitle'), recheck, t('cuOffThen', { helper }))
+              : state === 'permissions'
+                ? box(t('cuPermissionsTitle', { helper }), recheck, ...PERMISSIONS.map(permissionRow), t(perms ? 'cuPermissionsWhat' : 'cuPermissionsUnknown', { helper }))
+                : state === 'mode'
+                  ? box(t('cuModeTitle', { mode: str(cu.mode) }), recheck, t('cuModeWhat'), t('cuModeThen'))
+                  : h('div', { style: { fontSize: SMALL, color: C.muted } }, t('cuReady', { helper })),
+      );
+    }
+
+    /** Axline (formerly Open Computer Use), featured beside Computer Use: whether the program is on this Mac, and a one-click install. */
+    function AxlineCard({ t, lang, entry, ocu, added, busy, installing, onAdd, onInstall, onRecheck }) {
+      return h(
+        'div',
+        { className: 'dshb-card', 'data-dsh-bots-template': entry.id, 'data-dsh-bots-axline': true, style: { display: 'flex', flexDirection: 'column', gap: 10, background: `linear-gradient(135deg, ${tint(C.label, 12)}, ${C.layer1} 60%)`, borderColor: tint(C.label, 35), padding: '14px 16px' } },
         h(
           'div',
           { style: { display: 'flex', alignItems: 'center', gap: 12 } },
@@ -8485,10 +8599,10 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                 'div',
                 { style: { display: 'flex', alignItems: 'center', gap: 10 } },
                 h('div', { style: { fontWeight: 600, color: C.primary, flex: 1 } }, added ? t('ocuAddedNotInstalled') : t('ocuInstallTitle')),
-                h(Btn, { size: 'sm', kind: 'ghost', disabled: installing, onClick: onRecheck, 'data-dsh-bots-ocu-recheck': true }, t('ocuRecheck')),
-                h(Btn, { size: 'sm', kind: 'primary', icon: installing ? h('span', { className: 'dshb-spinner', style: { borderColor: 'rgba(255,255,255,.35)', borderTopColor: '#fff' } }) : Icon.download(12), disabled: installing, onClick: onInstall, 'data-dsh-bots-ocu-install': true }, installing ? t('ocuInstalling') : t('ocuInstallNow')),
+                h(Btn, { size: 'sm', kind: 'ghost', disabled: installing, onClick: onRecheck, 'data-dsh-bots-axline-recheck': true }, t('ocuRecheck')),
+                h(Btn, { size: 'sm', kind: 'primary', icon: installing ? h('span', { className: 'dshb-spinner', style: { borderColor: 'rgba(255,255,255,.35)', borderTopColor: '#fff' } }) : Icon.download(12), disabled: installing, onClick: onInstall, 'data-dsh-bots-axline-install': true }, installing ? t('ocuInstalling') : t('ocuInstallNow')),
               ),
-              h('div', null, t('ocuInstallWhat'), ' ', h('code', { className: 'dshb-mono' }, ocu.path || '~/.local/share/ocu/ocu')),
+              h('div', null, t('ocuInstallWhat'), ' ', h('code', { className: 'dshb-mono' }, ocu.path || '~/.local/share/axline/axline')),
               h('div', null, t('ocuStep3')),
             )
           : ocu && ocu.installed && added
@@ -8498,7 +8612,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
     }
 
     /**
-     * The Images plugin, featured beside Open Computer Use: whether this Harness has it, and a one-click
+     * The Images plugin, featured beside Computer Use and Axline: whether this Harness has it, and a one-click
      * install through Harness's plugin manager. One install serves every bot; **Add** turns drawing back on
      * for a bot that has it off.
      */
@@ -11598,17 +11712,48 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         fieldsRequired: 'Fill in the fields marked *.',
         ocuInstalled: 'Installed',
         ocuMissing: 'Not installed',
-        ocuBlurb: 'Lets the bot see and control your Mac through the kadaliao/open-computer-use MCP server.',
-        ocuInstallTitle: 'Install Open Computer Use',
+        ocuBlurb: 'An MCP server the bots connect, installed on this Mac; formerly Open Computer Use.',
+        ocuInstallTitle: 'Install Axline',
         ocuStep3: 'Then grant DeepSeek Harness Accessibility (and Screen Recording, for screenshots) in System Settings → Privacy & Security.',
-        ocuInstallNow: 'Install now',
-        ocuInstalling: 'Installing…',
-        ocuRecheck: 'Check again',
-        ocuInstallDone: 'Open Computer Use {version} installed',
-        ocuInstallFailed: 'Install failed',
+        ocuInstallDone: 'Axline {version} installed',
         ocuInstallWhat: 'Adding the app does not install the program, and it is not on this Mac yet. Install downloads the latest release from GitHub to',
         ocuAddedNotInstalled: 'Added, but the program is not installed yet',
         ocuReady: 'Installed at {path}. Running bots that use it pick it up now; make sure DeepSeek Harness has Accessibility permission.',
+        ocuInstallNow: 'Install now',
+        ocuInstalling: 'Installing…',
+        ocuRecheck: 'Check again',
+        ocuInstallFailed: 'Install failed',
+        cuBlurb: 'It comes with DeepSeek Harness as a plugin: turned on once, it serves every bot.',
+        cuReadyBadge: 'Ready',
+        cuMissing: 'Not in this Harness',
+        cuOff: 'Not turned on',
+        cuNeedsPermission: 'Needs permission',
+        cuNeedsMode: 'Needs PTC mode',
+        cuMissingTitle: 'This Harness has no Computer Use',
+        cuMissingWhat: 'It comes with newer versions of DeepSeek Harness: update Harness, then check again. Axline, below, works with this one.',
+        cuOffTitle: 'Turn on Computer Use in Harness',
+        cuOffWhat: 'It is in this Harness already, switched off: turning it on downloads nothing. You can also do it in Harness, under Plugins → More → Experimental.',
+        cuOffNoManager: 'No plugin manager is at hand here. In Harness, open Plugins → More → Experimental and turn on Computer Use.',
+        cuOffThen: 'After that, macOS has to allow {helper} two things: Accessibility and Screen Recording. This card says when either is missing.',
+        cuRestartTitle: 'Turned on. Restart DeepSeek Harness to load it',
+        cuPermissionsTitle: 'Switch on {helper} in the privacy settings of macOS',
+        cuAccessibility: 'Accessibility',
+        cuScreenRecording: 'Screen Recording',
+        cuAccessibilityUse: 'to read what is on screen, click and type',
+        cuScreenRecordingUse: 'to take screenshots of a window',
+        cuAllowed: 'Allowed',
+        cuNotAllowed: 'Not allowed',
+        cuUnknown: 'Unknown',
+        cuAsk: 'Request permission',
+        cuPermissionsWhat: 'Request permission opens System Settings on the Mac that runs Harness, with a guide at the bottom: switch {helper} on there, then check again.',
+        cuPermissionsUnknown: 'The permissions could not be read. Request permission opens System Settings on the Mac that runs Harness: make sure {helper} is switched on there, then check again.',
+        cuModeTitle: 'New conversations start in “{mode}” mode; Computer Use works only in PTC mode',
+        cuModeWhat: 'In Harness, open Plugins → Computer Use and choose “Set to PTC”.',
+        cuModeThen: 'A bot has Computer Use from its next new topic or task; a conversation that began earlier keeps its mode.',
+        cuReady: 'It is on, and {helper} has both permissions. Bots can see and operate apps on this Mac; the first time a bot opens an app, Harness asks you. A conversation that began in another mode keeps it: start a new topic for that bot.',
+        cuEnabled: 'Computer Use is on',
+        cuEnabledRestart: 'Computer Use is on. Restart DeepSeek Harness to load it.',
+        cuAsked: 'System Settings is open on the Mac that runs Harness: follow the guide at its bottom',
         imagesOff: 'Turned off',
         imagesRestart: 'Restart needed',
         imagesBlurb: 'Comes from the Harness plugin @kadaliao/dsh-images: one install serves every bot.',
@@ -12873,17 +13018,48 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         fieldsRequired: '请填写带 * 的字段。',
         ocuInstalled: '已安装',
         ocuMissing: '未安装',
-        ocuBlurb: '通过 kadaliao/open-computer-use MCP 服务器，让 Bot 能看到并操作你的 Mac。',
-        ocuInstallTitle: '安装 Open Computer Use',
+        ocuBlurb: '装在这台 Mac 上、由 Bot 连接的 MCP 服务，原名 Open Computer Use。',
+        ocuInstallTitle: '安装 Axline',
         ocuStep3: '然后在 系统设置 → 隐私与安全性 中给 DeepSeek Harness 授予“辅助功能”（截图还需“屏幕录制”）权限。',
-        ocuInstallNow: '一键安装',
-        ocuInstalling: '安装中…',
-        ocuRecheck: '重新检测',
-        ocuInstallDone: 'Open Computer Use {version} 已安装',
-        ocuInstallFailed: '安装失败',
+        ocuInstallDone: 'Axline {version} 已安装',
         ocuInstallWhat: '「添加」不会安装程序，它还没装到这台 Mac。一键安装会从 GitHub 下载最新版到',
         ocuAddedNotInstalled: '已添加，但程序还没安装',
         ocuReady: '已安装在 {path}。用它的 Bot 会立即用上；请确认 DeepSeek Harness 已有“辅助功能”权限。',
+        ocuInstallNow: '一键安装',
+        ocuInstalling: '安装中…',
+        ocuRecheck: '重新检测',
+        ocuInstallFailed: '安装失败',
+        cuBlurb: '随 DeepSeek Harness 自带，是 Harness 插件：打开一次，所有 Bot 都能用。',
+        cuReadyBadge: '可以用',
+        cuMissing: '这个 Harness 里没有',
+        cuOff: '未开启',
+        cuNeedsPermission: '缺权限',
+        cuNeedsMode: '需要 PTC 模式',
+        cuMissingTitle: '这个 Harness 还没有 Computer Use',
+        cuMissingWhat: '新版 DeepSeek Harness 自带它：升级 Harness 后再重新检测。也可以用下面的 Axline，这个版本就能用。',
+        cuOffTitle: '在 Harness 里开启 Computer Use',
+        cuOffWhat: '它已经在这个 Harness 里，只是关着：打开不用下载任何东西。也可以到 Harness 的「插件 → 更多 → 实验性插件」里开启。',
+        cuOffNoManager: '这里用不了插件管理器。请到 Harness 的「插件 → 更多 → 实验性插件」里开启 Computer Use。',
+        cuOffThen: '开启后，还要让 macOS 允许 {helper} 两项权限：辅助功能、屏幕录制。缺哪一项，这张卡片会提醒你。',
+        cuRestartTitle: '已开启，重启 DeepSeek Harness 后生效',
+        cuPermissionsTitle: '在 macOS 的隐私设置里打开 {helper}',
+        cuAccessibility: '辅助功能',
+        cuScreenRecording: '屏幕录制',
+        cuAccessibilityUse: '读取界面、点击和输入',
+        cuScreenRecordingUse: '截取应用窗口',
+        cuAllowed: '已允许',
+        cuNotAllowed: '未允许',
+        cuUnknown: '未确认',
+        cuAsk: '申请权限',
+        cuPermissionsWhat: '点「申请权限」会在运行 Harness 的那台 Mac 上打开系统设置，底部有引导：把 {helper} 的开关打开，再回来重新检测。',
+        cuPermissionsUnknown: '没能读到权限状态。点「申请权限」会在运行 Harness 的那台 Mac 上打开系统设置：确认 {helper} 的开关开着，再回来重新检测。',
+        cuModeTitle: '新会话默认是「{mode}」模式，而 Computer Use 只在 PTC 模式里可用',
+        cuModeWhat: '到 Harness 的「插件 → Computer Use」里点「设为 PTC」。',
+        cuModeThen: 'Bot 从下一个新话题或新任务开始就能用；之前开始的对话保持原来的模式。',
+        cuReady: '已开启，{helper} 的两项权限也都有了。Bot 可以查看并操作这台 Mac 上的应用；Bot 第一次打开某个应用时，Harness 会先问你。之前在别的模式下开始的对话保持原样：给那个 Bot 开一个新话题。',
+        cuEnabled: 'Computer Use 已开启',
+        cuEnabledRestart: 'Computer Use 已开启，重启 DeepSeek Harness 后生效。',
+        cuAsked: '已在运行 Harness 的那台 Mac 上打开系统设置：按底部的引导操作',
         imagesOff: '已关闭',
         imagesRestart: '需要重启',
         imagesBlurb: '由 Harness 插件 @kadaliao/dsh-images 提供，装一次所有 Bot 都能用。',
