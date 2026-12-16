@@ -644,7 +644,7 @@ Android. The share button beside it saves it on the phone or sends it to another
 A phone reaches Bots on your computer in one of two ways, both explained under **Settings → Phone** in the panel:
 
 - **Over SSH**: any way the phone can SSH to this computer will do: the local network, Tailscale, a jump host (on a
-  Mac, turn on System Settings → General → Sharing → Remote Login). In the app, add the computer with SSH and fill in
+  Mac, turn on System Settings → General → Sharing → Remote Login). In the app, add the computer **Over SSH** and fill in
   its address and your user name. The app can make a key that only reaches Bots and gives you the line to add to
   `~/.ssh/authorized_keys`: that key opens no shell and forwards only to the port Bots opens for phones
   (`127.0.0.1:7878` by default). A password or your own key works too, but then the phone holds your whole account.
@@ -1060,7 +1060,7 @@ What each version changed, and what to do after upgrading, is in the [changelog]
 
 ## Limits
 
-- Web UI only.
+- On a computer, only in Harness’s web UI; on a phone, in the DSH Bots app (see [Bots on your phone](#bots-on-your-phone)).
 - Group chats between bots are not there yet; bots work together through tasks and direct messages.
 - In a group chat a bot hears only messages that @mention it (or reply to it); it does not listen to the
   rest of the conversation.
