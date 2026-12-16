@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
     const NS = 'bots';
     const PANEL_ID = 'bots';
     /** The Bots this page is (package.json): the Host says which one it runs, and a stale Host is pointed out. */
-    const BOTS_VERSION = '0.25.5';
+    const BOTS_VERSION = '0.26.0';
     /** The version and GitHub link at the foot of the rail, from the shared update block once apply(ctx) has run. */
     let About = null;
     /** What the page can ask of Harness for a file card (`canPreview`, `previewFile`), once apply(ctx) has run. */

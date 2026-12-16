@@ -5,6 +5,31 @@
 What changed in each version of Bots, newest first, and what to do after upgrading. Bots tells you when a new
 version is out ([Updates](docs/guide.en.md#updates)).
 
+## 0.26.0 — 2026-12-16
+
+- **Computer Use of DeepSeek Harness is featured first in the app library, beside Axline.** Harness now comes with its
+  own Computer Use, switched off. Its card checks the steps one by one and says which is missing: turned on in Harness
+  (one click on the card), the two permissions macOS has to give `DSH Computer Use.app` (Accessibility and Screen
+  Recording: **Request permission** opens System Settings with Harness's guide on the Mac that runs Harness), and PTC
+  mode, the only mode that has it (the card points at **Set to PTC** in Harness). It is a Harness plugin, so no bot
+  connects it; a bot has it from its next new topic or task. See [Computer Use and Axline](docs/guide.en.md#computer-use-and-axline).
+- **Open Computer Use is now Axline.** Its card is right after Computer Use: use either, or both. **Install now**
+  downloads the build for this Mac from [kadaliao/axline](https://github.com/kadaliao/axline), checks it against the
+  release's checksums and installs it to `~/.local/share/axline`; a Homebrew install is found too. Intel Macs get their
+  own build. An app added as Open Computer Use keeps running with its saved keys and now reads as Axline. The
+  `ocu/install` route is now `axline/install`, and the catalog's `ocu` is `axline`.
+- **The chat's column is as wide as you drag its edges.** Either side of the centred column has an edge to drag, from
+  640 px to the whole chat; a double click goes back to 880. The width is kept in this browser.
+- **A card's page has its history and a box to add to it.** The person's words, the tasks handed out and their reports,
+  in time order; a message from there goes to the card's live task, else to the dispatcher, and is kept in the
+  dispatcher's chat too. Task rows open their own conversation; a task's page lists its newest report first.
+- **The dispatcher can tell a stopped teammate from a busy one.** `bot_list` counts each bot's open tasks by what they
+  do now ("2 open tasks: 1 running, 1 idle for 12 min") and `bot_recall` gives each its run state. Before it says how
+  work is going it looks, and asks a task that stopped without a report for one, once.
+- **Done is ordered by when each card finished.** Renaming or moving a finished card no longer moves it to the top.
+- **On the phone, a result's row on a card's page no longer runs past its edge** when its time grows ("10 d ago").
+- The README is one page now; its full text is the [guide](docs/guide.en.md).
+
 ## 0.25.5 — 2026-12-11
 
 - **On Feishu, the bot sees the screenshot you answer.** When you answered a colleague's message with a screenshot in it

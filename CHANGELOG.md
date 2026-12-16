@@ -4,6 +4,26 @@
 
 Bots 每个版本改了什么、升级后要做什么，新版本在前。有新版本时 Bots 会提醒你（见[更新](docs/guide.md#更新)）。
 
+## 0.26.0 — 2026-12-16
+
+- **应用库最前面推荐 DeepSeek Harness 自带的 Computer Use，旁边是 Axline。** Harness 现在自带 Computer Use，默认关着。
+  它的卡片会一步步检测并提醒还差什么：在 Harness 里开启（卡片上点一下就行）；macOS 给 `DSH Computer Use.app` 的两项权限
+  （辅助功能、屏幕录制：点「申请权限」，会在运行 Harness 的那台 Mac 上打开系统设置和 Harness 的引导）；以及 PTC 模式，
+  只有这个模式里有它（卡片会提示去 Harness 里点「设为 PTC」）。它是 Harness 插件，不用连给 bot；bot 从下一个新话题或新任务开始就能用。
+  见[Computer Use 与 Axline](docs/guide.md#computer-use-与-axline)。
+- **Open Computer Use 改名 Axline。** 它的卡片紧跟在 Computer Use 后面，两个用哪个都行，也可以都用。「一键安装」会从
+  [kadaliao/axline](https://github.com/kadaliao/axline) 下载适合这台 Mac 的那份，核对发布附带的校验值后装到 `~/.local/share/axline`；
+  用 Homebrew 装过的也认，Intel Mac 也有自己的版本。以前以 Open Computer Use 名义添加的照常运行，Key 不用重填，现在显示为 Axline。
+  接口 `ocu/install` 改为 `axline/install`，catalog 里的 `ocu` 改为 `axline`。
+- **聊天栏的宽度可以拖。** 居中那一栏两侧都有可以拖的边，从 640 px 到整个聊天区；双击回到 880。宽度记在这个浏览器里。
+- **卡片页上有它的历史和输入框。** 你说的话、派出的任务和它们的汇报按时间排列；在这里发的话交给这张卡片正在进行的任务，
+  没有就交给调度员，也会留在调度员的聊天里。任务行可以直接打开任务自己的会话；任务页的汇报最新的在前。
+- **调度员分得清队友是停了还是在忙。** `bot_list` 按任务现在的状态给每个 bot 的未完成任务计数（"2 个未完成任务：1 个在运行，1 个闲置 12 分钟"），
+  `bot_recall` 给出每个任务的运行状态。调度员说进展之前先看一眼，对没汇报就停下的任务催一次汇报。
+- **「完成」列按卡片完成的时间排序。** 给完成的卡片改名、换项目，不会再把它顶到最上面。
+- **手机上，卡片页里结果那一行时间变长（"10 天前"）时不再超出屏幕。**
+- README 精简成一页，完整内容在[指南](docs/guide.md)里。
+
 ## 0.25.5 — 2026-12-11
 
 - **飞书里回复别人的截图，Bot 能看到那张图。** 原来你回复同事一条带截图的消息问"这是怎么回事"，

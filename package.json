@@ -1,6 +1,6 @@
 {
   "name": "@kadaliao/dsh-bots",
-  "version": "0.25.5",
+  "version": "0.26.0",
   "type": "module",
   "description": "Grok-style bots for DeepSeek Harness: create bots with their own avatar, persona, model, skills, scheduled tasks and memory, connected to apps the team adds once; they message each other, a dispatcher bot hands out the work through each team's lead, a board shows every request as a card filed under projects (with their own memory), and a usage view counts tokens by bot, task and day.",
   "exports": {
