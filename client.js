@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
     const NS = 'bots';
     const PANEL_ID = 'bots';
     /** The Bots this page is (package.json): the Host says which one it runs, and a stale Host is pointed out. */
-    const BOTS_VERSION = '0.26.0';
+    const BOTS_VERSION = '0.26.1';
     /** The version and GitHub link at the foot of the rail, from the shared update block once apply(ctx) has run. */
     let About = null;
     /** What the page can ask of Harness for a file card (`canPreview`, `previewFile`), once apply(ctx) has run. */
@@ -10832,6 +10832,12 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const seenNav = useRef(0);
       const bots = Array.isArray(s.state?.bots) ? s.state.bots : [];
       const primaryId = s.state?.primaryId ?? bots.find((b) => b.role === 'primary')?.id ?? null;
+      // The dispatcher Bots seeded speaks the panel's language until you edit its words (Bots 0.26.1).
+      const deskLangs = Array.isArray(s.state?.deskLangs) ? s.state.deskLangs : [];
+      const deskOff = deskLangs.some((l) => l !== lang);
+      useEffect(() => {
+        if (deskOff) void postJson('desk/language', { lang }).then((r) => r?.changed && refreshState());
+      }, [deskOff, lang]);
       // Another seat (a badge, a tool card, a task card) asked for a bot, a view or a task.
       useEffect(() => {
         if (s.nav.tick === seenNav.current) return;
@@ -12607,7 +12613,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         noMatch: '没有匹配的 Bot。',
         noBotsShort: '还没有 Bot。',
         noBio: '还没有简介',
-        dispatcher: '调度者',
+        dispatcher: '调度员',
         teamLead: '负责人',
         teamField: '所属团队',
         newTeam: '新建团队',
@@ -12647,17 +12653,17 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         teamBotCount: '{n} 个 bot',
         teamFieldHint: '它在哪个团队干活。团队有负责人时，调度员把活交给负责人，由负责人叫它来做。',
         noTeam: '不属于团队',
-        teamLeadHint: '团队负责人：调度者把团队的活交给它',
+        teamLeadHint: '团队负责人：调度员把团队的活交给它',
         leadsTeam: '{team}负责人',
-        leadsTeamOn: '调度者把{team}的活交给它，由它拆分、分给队友。',
-        leadsTeamOff: '设为{team}的负责人：调度者会把团队的活交给它，由它分给队友。没有负责人时，调度者直接给每个成员派活。',
+        leadsTeamOn: '调度员把{team}的活交给它，由它拆分、分给队友。',
+        leadsTeamOff: '设为{team}的负责人：调度员会把团队的活交给它，由它分给队友。没有负责人时，调度员直接给每个成员派活。',
         leadsTeamOther: '现在由 {name} 负责{team}。打开后改由这个 bot 负责。',
         autoApprove: '审批',
         autoApproveHint: '{name} 的工具需要你批准时（在工作区外写文件、在沙箱外运行命令）怎么办。',
         autoApproveSwitch: '自动批准工具调用',
         autoApproveOff: '已关闭：这类工具调用都要等你在会话里或这里允许。只在可信的自动化场景（定时任务、批量任务）需要无人值守运行时打开。',
         autoApproveOn: '{name} 本该问你的工具调用都会直接运行，包括它的会话、讨论串和它接的任务，已经打开的也算。聊天应用和 GitHub issue 的消息也会进这些会话，里面的内容可能让它改动工作区外的文件、读取你的凭据。只给你放心交出这台电脑的 Bot 打开。关掉后，从下一次调用起重新询问。',
-        dispatcherHint: '调度者接收你的请求，并把工作分派给其他 Bot。',
+        dispatcherHint: '调度员接收你的请求，并把工作分派给其他 Bot。',
         activity: '动态',
         activityHint: '{n} 条消息',
         activitySub: '你、你的 Bot 以及定时任务之间的所有消息。',
@@ -12797,8 +12803,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         tab_schedules: '定时任务',
         tab_apps: '应用',
         openConversation: '打开会话',
-        setDispatcher: '设为调度者',
-        nowDispatcher: '{name} 现在是调度者。',
+        setDispatcher: '设为调度员',
+        nowDispatcher: '{name} 现在是调度员。',
         more: '更多',
         copyHandle: '复制 @handle',
         refresh: '刷新',
@@ -12808,7 +12814,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         deleted: '已删除 {name}。',
         actionFailed: '操作没有成功。',
         welcomeTitle: '组建你的 Bot 团队',
-        welcomeBody: '每个 Bot 都有自己的头像、人设、技能、应用和定时任务。Bot 之间可以互发消息，由一个调度者分派工作。',
+        welcomeBody: '每个 Bot 都有自己的头像、人设、技能、应用和定时任务。Bot 之间可以互发消息，由一个调度员分派工作。',
         createFirst: '创建第一个 Bot',
         secAvatar: '头像',
         secIdentity: '身份',
@@ -13152,7 +13158,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         field_color: '颜色',
         addedSkills: '+ 技能：{names}',
         removedSkills: '− 技能：{names}',
-        madeDispatcher: '成为调度者',
+        madeDispatcher: '成为调度员',
         schedAction_create: '创建',
         schedAction_list: '列出',
         schedAction_update: '更新',
@@ -13415,7 +13421,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         needsHint: '你提的每件事',
         needsWaitingHint: '{n} 个等你处理',
         needsWorkingHint: '{n} 个进行中',
-        needsSub: '你交给团队的每件事都是看板上的一张卡，写清要什么、做到哪一步了。点「新建卡片」，或在聊天里交给调度者。',
+        needsSub: '你交给团队的每件事都是看板上的一张卡，写清要什么、做到哪一步了。点「新建卡片」，或在聊天里交给调度员。',
         needsYou: '等你处理',
         needsYouEmpty: '没有要你处理的事。',
         needsWorking: '进行中',
@@ -13425,7 +13431,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         needsShowStopped: '显示已取消的（{n}）',
         needsHideStopped: '收起已取消的',
         needsEmptyTitle: '还没有需求',
-        needsEmptyBody: '点「新建卡片」，或在聊天里交给调度者一件事，它就会作为一张卡出现在这里，写清要什么、团队做到了哪一步。',
+        needsEmptyBody: '点「新建卡片」，或在聊天里交给调度员一件事，它就会作为一张卡出现在这里，写清要什么、团队做到了哪一步。',
         needsUnavailable: '没能加载需求。',
         needsWeek: '本周 {n} 个需求 · 完成 {done} · 进行中 {working} · 等你 {waiting}',
         needsAllTasks: '全部任务',
@@ -13443,7 +13449,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         allNeeds: '全部需求',
         needMissing: '这个需求不可用。',
         needYourWords: '你的原话',
-        needAutoHint: '标题取自你的原话，调度者没有另外转述。',
+        needAutoHint: '标题取自你的原话，调度员没有另外转述。',
         needResults: '交付的结果',
         needNoResults: '还没有交付。',
         needTasks: '背后的任务（{n}）',
@@ -13489,9 +13495,9 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         cardNoDescription: '没有描述。',
         cardProject: '项目',
         cardAssignee: '交给谁',
-        cardToDispatcher: '{name}（由调度者分派）',
-        cardDispatcherHint: '调度者会在它的聊天里收到这张卡，再分派给合适的同事；回复显示在聊天里，也显示在卡片上。',
-        cardDirectHint: '直接作为任务交给这个 bot。它的回复显示在调度者的聊天里，也显示在卡片上。',
+        cardToDispatcher: '{name}（由调度员分派）',
+        cardDispatcherHint: '调度员会在它的聊天里收到这张卡，再分派给合适的同事；回复显示在聊天里，也显示在卡片上。',
+        cardDirectHint: '直接作为任务交给这个 bot。它的回复显示在调度员的聊天里，也显示在卡片上。',
         cardLater: '放进待办',
         cardStart: '开始',
         cardStarted: '已开始。',
@@ -13557,7 +13563,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         afterNoneHint: '设置成等别的卡完成后自动开始。',
         afterAdd: '等一张卡……',
         afterRemove: '不等它了',
-        afterThenDispatcher: '然后交给 {name}（调度者）',
+        afterThenDispatcher: '然后交给 {name}（调度员）',
         afterThenBot: '然后交给 {name}',
         projects: '项目',
         projectsIntro: '把卡片归到项目下，卡片就按项目编号（如 OPC-12），它的任务也会在项目目录里工作，并读到项目简介。',
@@ -13589,7 +13595,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         tasksUnavailable: '没能加载任务。',
         tasksEmptyTitle: '还没有任务',
         tasksEmptyBotTitle: '{name} 还没有任务',
-        tasksEmptyBody: '调度者把工作交给队友时，这里会出现一个任务，你可以跟进、回答或叫停。',
+        tasksEmptyBody: '调度员把工作交给队友时，这里会出现一个任务，你可以跟进、回答或叫停。',
         untitledTask: '未命名任务',
         openTask: '打开任务',
         followUpTask: '已交给所属任务',
@@ -13639,7 +13645,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         taskChildren: '子任务（{n}）',
         taskUsage: '用量',
         taskNoUsage: '还没有模型调用。',
-        taskArchived: '这个任务已归档。它所在聊天里的新消息会交给调度者。',
+        taskArchived: '这个任务已归档。它所在聊天里的新消息会交给调度员。',
         taskMessageLabel: '给这个任务发消息',
         taskMessagePlaceholder: '补充点什么…',
         taskAnswerPlaceholder: '回答 {name}…',
@@ -13656,7 +13662,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         requesterShort: '发起方',
         // the dispatcher
         routerModelHint: '它只负责听懂、分派、汇报，用轻量、快速的模型就够了，每次请求都更快、更省。',
-        abilitiesRouterHint: '{name} 能用 Harness 内置工具做哪些事。作为调度者，它不联网、不执行命令、不写文件、不用子代理、不作图、不做 Office 文档，也不弹提问卡片（卡片没答之前，后面的消息都得排队）；确实需要时可以在下面逐项打开。',
+        abilitiesRouterHint: '{name} 能用 Harness 内置工具做哪些事。作为调度员，它不联网、不执行命令、不写文件、不用子代理、不作图、不做 Office 文档，也不弹提问卡片（卡片没答之前，后面的消息都得排队）；确实需要时可以在下面逐项打开。',
         routerOff: '调度时关闭',
         teamOff: '调度员不用',
         teamOffHint: '调度员把要并行的活交给队友，面板里能看到他们各自的任务；其他 bot 照常可以用子代理。',
@@ -13664,7 +13670,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         routerAllowed: '调度时也可用',
         routerAllowBack: '重新打开',
         routerOffShort: '调度时关闭',
-        routerNoticeTitle: '调度者现在只负责分派',
+        routerNoticeTitle: '调度员现在只负责分派',
         routerNoticeBody: '它会听懂请求、把每件事作为任务交给队友并汇报结果；每个任务在自己的会话里进行，几件事可以同时推进。想让它顺手做些小事（比如联网查一下），在它资料页的「能力」里把那一项打开。',
         routerNoticeOpen: '打开它的资料页',
         routerNoticeOk: '知道了',

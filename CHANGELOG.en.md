@@ -5,6 +5,14 @@
 What changed in each version of Bots, newest first, and what to do after upgrading. Bots tells you when a new
 version is out ([Updates](docs/guide.en.md#updates)).
 
+## 0.26.1 — 2026-12-16
+
+- **The Chinese panel calls the dispatcher 调度员 everywhere.** Some places said 调度者 and others 调度员; now it is
+  调度员 throughout, as in the guide.
+- **The dispatcher Atlas that Bots creates speaks the panel's language.** Its bio mixed Chinese and English in one line
+  and began in English even on a Chinese panel. Now, as long as you haven't edited its bio or persona, opening the panel
+  switches them to the panel's current language; one you have edited stays as it is.
+
 ## 0.26.0 — 2026-12-16
 
 - **Computer Use of DeepSeek Harness is featured first in the app library, beside Axline.** Harness now comes with its

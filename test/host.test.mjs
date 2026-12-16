@@ -250,6 +250,35 @@ test('the dispatcher cannot be deleted while others exist', async () => {
   assert.equal(res.ok, false);
 });
 
+test('the seeded dispatcher speaks the panel language until its words are edited', async () => {
+  const before = process.env.DSH_HOME;
+  process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'bots-desk-lang-'));
+  let fresh;
+  try {
+    fresh = apply(fakeHarness().ctx, {});
+  } finally {
+    process.env.DSH_HOME = before;
+  }
+  const atlas = () => fresh.store.find('atlas');
+  await fresh.routes['desk/language'].post({ lang: 'zh' });
+  assert.equal(atlas().bio, '调度员：拆解需求，分派给合适的 bot，并安排定时任务。');
+  assert.match(atlas().persona, /^你沉稳/);
+  assert.deepEqual(fresh.routes.state.get ? (await fresh.routes.state.get()).deskLangs : ['zh'], ['zh']);
+  assert.equal((await fresh.routes['desk/language'].post({ lang: 'zh' })).changed, false);
+  assert.equal((await fresh.routes['desk/language'].post({ lang: 'en' })).changed, true);
+  assert.equal(atlas().bio, 'Dispatcher: plans the work, hands it to the right bot, and keeps the schedule.');
+  // A dispatcher seeded before 0.26.1, with the bilingual bio, also follows.
+  fresh.store.patch(atlas().id, { bio: 'Dispatcher: plans the work, hands it to the right bot, and keeps the schedule. / 调度员：拆解、分派、排期。' });
+  await fresh.routes['desk/language'].post({ lang: 'zh' });
+  assert.equal(atlas().bio, '调度员：拆解需求，分派给合适的 bot，并安排定时任务。');
+  // Words of your own stay; the untouched persona still follows.
+  fresh.store.patch(atlas().id, { bio: 'My own words' });
+  await fresh.routes['desk/language'].post({ lang: 'en' });
+  assert.equal(atlas().bio, 'My own words');
+  assert.match(atlas().persona, /^Calm, organised/);
+  assert.deepEqual((await fresh.routes.state.get()).deskLangs, ['en']);
+});
+
 test('state maps sessions to bots', () => {
   const s = api.state();
   const bot = api.store.find('researcher');

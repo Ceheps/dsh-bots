@@ -3504,6 +3504,23 @@ test('settings: concurrent tasks, minutes before stuck and hours before archivin
   v.hooks.runCleanups();
 });
 
+test('0.26.1: a dispatcher still in its default words of another language is asked for the panel language, once', async () => {
+  for (const [deskLangs, asks] of [[['zh'], true], [['mixed'], true], [['en'], false], [[], false]]) {
+    await withTaskState({ state: { deskLangs } }, async () => {
+      const { exports, hooks } = await loadClient();
+      const { ctx, seen } = fakeContext();
+      exports.apply(ctx);
+      const posts = mockFetch();
+      const panel = seen.slots.find((s) => s.options.name === 'main').component;
+      await renderSettled(panel, {}, hooks);
+      const sent = posts.filter((p) => p.path === '/__dsh_bots/desk/language');
+      assert.equal(sent.length, asks ? 1 : 0, JSON.stringify(deskLangs));
+      if (asks) assert.deepEqual(sent[0].body, { lang: 'en' });
+      hooks.runCleanups();
+    });
+  }
+});
+
 test('the router notice shows once, opens the dispatcher, and is dismissed through its route', async () => {
   await withTaskState({ state: { routerNoticePending: true } }, async () => {
     const { exports, hooks } = await loadClient();
@@ -4783,9 +4800,9 @@ test('threads: a Host that runs another Bots than this page says to restart Harn
   const stale = await threadsChat({ state: { botsVersion: '0.9.0' } });
   const [banner] = findAll(stale.tree, (n) => n.props['data-dsh-bots-version-stale'] !== undefined);
   assert.equal(banner?.props['data-dsh-bots-version-stale'], '0.9.0');
-  assert.match(collect(banner).join(' '), /Harness still runs Bots 0\.9\.0; this page is 0\.26\.0\. Quit and reopen Harness/);
+  assert.match(collect(banner).join(' '), /Harness still runs Bots 0\.9\.0; this page is 0\.26\.1\. Quit and reopen Harness/);
   stale.hooks.runCleanups();
-  for (const state of [{ botsVersion: '0.26.0' }, { version: 7 }, {}]) {
+  for (const state of [{ botsVersion: '0.26.1' }, { version: 7 }, {}]) {
     const v = await threadsChat({ state });
     assert.equal(findAll(v.tree, (n) => n.props['data-dsh-bots-version-stale'] !== undefined).length, 0, JSON.stringify(state));
     v.hooks.runCleanups();

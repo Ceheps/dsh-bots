@@ -358,11 +358,44 @@ export function apply(ctx, config, deps = {}) {
     handle: '', // from the name: @atlas, or @atlas-2 when that is taken
     role: 'primary',
     avatar: { kind: 'initials', color: '#7c5cff' },
-    bio: zh ? '调度员：拆解需求，分派给合适的 bot，并安排定时任务。 / Dispatcher: plans, delegates, schedules.' : 'Dispatcher: plans the work, hands it to the right bot, and keeps the schedule. / 调度员：拆解、分派、排期。',
+    bio: zh ? '调度员：拆解需求，分派给合适的 bot，并安排定时任务。' : 'Dispatcher: plans the work, hands it to the right bot, and keeps the schedule.',
     persona: zh
       ? '你沉稳、有条理、说话简洁。你把模糊的需求变成清楚的计划，交给合适的专家 bot，跟进进度，最后用简短的总结向用户汇报。默认用用户使用的语言回答。'
       : 'Calm, organised and brief. You turn vague requests into clear plans, delegate to specialists, follow up, and report back with a short summary. Answer in the language the user writes in.',
   });
+  /**
+   * Every text the seeded dispatcher has had, by field (Bots 0.26.1): one still unedited follows the panel's language,
+   * which the Harness process cannot tell at the first start.
+   */
+  const deskDefaults = {
+    bio: new Map([
+      [deskBot(true).bio, 'zh'],
+      [deskBot(false).bio, 'en'],
+      ['调度员：拆解需求，分派给合适的 bot，并安排定时任务。 / Dispatcher: plans, delegates, schedules.', 'mixed'],
+      ['Dispatcher: plans the work, hands it to the right bot, and keeps the schedule. / 调度员：拆解、分派、排期。', 'mixed'],
+    ]),
+    persona: new Map([
+      [deskBot(true).persona, 'zh'],
+      [deskBot(false).persona, 'en'],
+    ]),
+  };
+  /** The languages of the dispatcher's words that are still the defaults: what the panel compares with its own. */
+  function deskLangs() {
+    const b = store.primary();
+    if (!b) return [];
+    return [...new Set(['bio', 'persona'].map((k) => deskDefaults[k].get(b[k])).filter(Boolean))];
+  }
+  /** The dispatcher's untouched bio and persona in the panel's language; whether anything changed. */
+  function deskInLanguage(lang) {
+    const b = store.primary();
+    if (!b) return false;
+    const want = deskBot(lang === 'zh');
+    const patch = {};
+    for (const k of ['bio', 'persona']) if (deskDefaults[k].has(b[k]) && b[k] !== want[k]) patch[k] = want[k];
+    if (!Object.keys(patch).length) return false;
+    store.patch(b.id, patch);
+    return true;
+  }
   if (store.list().length === 0 && !existsSync(seededFile)) {
     try {
       store.save(deskBot(zh));
@@ -6462,6 +6495,8 @@ export function apply(ctx, config, deps = {}) {
       // The team's apps (Bots 0.23); each bot's `apps` are the ones it is connected to.
       apps: teamAppsView(),
       primaryId: store.primary()?.id ?? null,
+      // Set while the dispatcher's words are still the defaults (Bots 0.26.1): the panel asks for its own language.
+      deskLangs: deskLangs(),
       sessionMap,
       ticketMap,
       messageCount: store.messageCount(),
@@ -6976,6 +7011,8 @@ export function apply(ctx, config, deps = {}) {
         return { ok: true, cards };
       },
     },
+    // The panel's language for the dispatcher Bots seeded, while its words are still the defaults (Bots 0.26.1).
+    'desk/language': { post: (body) => ({ ok: true, changed: deskInLanguage(body?.lang === 'zh' ? 'zh' : 'en') }) },
     'teams/hire': {
       post: async (body) => {
         // The person's own name, description or colour for it, given with the hire (Bots 0.17): checked before anything is made.
