@@ -5592,3 +5592,66 @@ test('outputs: show a compact source folder but read and reference the full orig
   assert.deepEqual(reads, [[f.sessionId, f.path]]);
   assert.deepEqual(attrs(v.tree, 'data-dsh-bots-file-ref'), [f.path]);
 });
+
+const oaOrigin = 'https://artifacts.example';
+const oaPage = oaOrigin + '/p/F8_abc-9';
+const oaState = { apps: [{ template: 'open-agent-artifacts', values: { origin: oaOrigin, token: '••••••••' } }] };
+const oaMessage = (text) => ({ id: 'oa1', kind: 'reply', text, from: 'bot-a', to: 'user', chat: 'bot-a', at: Date.now() });
+
+test('OAA: a trusted page is opt-in, deduplicated, and edits are only staged as a link in its own draft', async () => {
+  const v = await threadsChat({ items: [oaMessage('[Route plan](' + oaPage + ') ' + oaPage)], state: oaState });
+  assert.deepEqual(attrs(v.tree, 'data-dsh-bots-artifact'), ['F8_abc-9']);
+  assert.equal(findAll(v.tree, (n) => n.type === 'iframe').length, 0);
+  click(v.tree, 'data-dsh-bots-workspace', 'chat');
+  await v.rerender();
+  const pane = findAll(v.tree, (n) => n.props['data-dsh-bots-preview-pane'])[0];
+  assert.match(collect(pane).join(' '), /Route plan/);
+  assert.deepEqual(attrs(pane, 'data-dsh-bots-artifact'), ['F8_abc-9']);
+  click(pane, 'data-dsh-bots-artifact', 'F8_abc-9');
+  await v.rerender();
+  const frame = findAll(v.tree, (n) => n.type === 'iframe')[0];
+  assert.equal(frame.props.src, oaPage + '?embed=1&lang=en');
+  assert.equal(frame.props.referrerPolicy, 'no-referrer');
+  assert.doesNotMatch(frame.props.sandbox, /allow-top-navigation|allow-popups/);
+  click(v.tree, 'data-dsh-bots-artifact-revise');
+  await v.rerender();
+  const draft = findAll(v.tree, (n) => n.props['data-dsh-bots-composer'])[0].props.value;
+  assert.ok(draft.includes(oaPage));
+  assert.deepEqual(attrs(v.tree, 'data-dsh-bots-file-ref'), []);
+  assert.equal(v.posts.filter((x) => x.path.endsWith('/send')).length, 0);
+});
+
+test('OAA: unconfigured servers, lookalikes, credentials, shares and code do not create interactive previews', async () => {
+  const urls = ['https://artifacts.example.evil/p/F8_abc-9', 'https://user@artifacts.example/p/F8_abc-9',
+    oaPage + '#token=demo', oaPage + '?token=demo', oaOrigin + '/s/public', oaOrigin + '/p/a/b', '`' + oaPage + '`'];
+  for (const [state, text] of [[{}, oaPage], [oaState, urls.join(' ')], [{ apps: [{ ...oaState.apps[0], issue: 'disabled' }] }, oaPage]]) {
+    const v = await threadsChat({ items: [oaMessage(text)], state, services: resultServices() });
+    assert.deepEqual(attrs(v.tree, 'data-dsh-bots-artifact'), []);
+    assert.deepEqual(attrs(v.tree, 'data-dsh-bots-workspace'), []);
+  }
+});
+
+test('OAA: pinned versions use viewer credentials and strictly numeric version links', async () => {
+  const v = await threadsChat({ items: [oaMessage(oaPage)], state: oaState, services: resultServices() });
+  click(v.tree, 'data-dsh-bots-artifact', 'F8_abc-9');
+  await v.rerender();
+  const initial = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (url, opts) => {
+    if (!String(url).startsWith(oaOrigin)) return initial(url, opts);
+    requests.push({ url, opts });
+    return { ok: true, json: async () => ({ versions: [{ seq: 1 }, { seq: 3 }, { seq: '2' }, { seq: -1 }, { seq: 3 }] }) };
+  };
+  click(v.tree, 'data-dsh-bots-artifact-history');
+  await v.rerender();
+  assert.equal(requests[0].url, oaOrigin + '/api/v1/artifacts/F8_abc-9/versions');
+  assert.equal(requests[0].opts.credentials, 'include');
+  assert.equal(requests[0].opts.headers, undefined);
+  assert.deepEqual(attrs(v.tree, 'data-dsh-bots-artifact-version'), [3, 1]);
+  click(v.tree, 'data-dsh-bots-artifact-version', 1);
+  await v.rerender();
+  assert.equal(findAll(v.tree, (n) => n.type === 'iframe')[0].props.src, oaPage + '/full?version=1&embed=1&lang=en');
+  click(v.tree, 'data-dsh-bots-artifact-revise');
+  await v.rerender();
+  assert.ok(findAll(v.tree, (n) => n.props['data-dsh-bots-composer'])[0].props.value.includes(oaPage + '/full?version=1'));
+});

@@ -355,6 +355,18 @@ the terminals (`terminal_open`, `terminal_send`, `terminal_read`, `terminal_sign
 sub-agent and workflow tools (`subagent`, `wait_agent`, `workflow`, …; `catalog.teamDeny`, which the panel applies to
 the dispatcher only); the other bots keep them.
 
+## Open Agent Artifacts
+
+The optional `open-agent-artifacts` app has `values.origin` (HTTPS origin or HTTP loopback) and a secret
+`values.token`. It connects to `<origin>/mcp` over Streamable HTTP with Bearer authentication. Changing origins
+requires a fresh token entry. The connected agent gets guidance to return a canonical `/p/<id>` URL after publishing.
+
+The Web client recognizes exact configured origins other than its own. It does not treat a share URL, query,
+fragment or credentials as an embed. No new server-side file route or token relay is involved. A deliberate click
+loads `/p/<id>?embed=1`. The frame's messages are checked against its window and origin. On request the browser
+reads `/api/v1/artifacts/<id>/versions` with the viewer's credentials. Selecting a positive integer sequence opens
+`/p/<id>/full?version=<seq>&embed=1`. Replies use the original composer; revisions stay drafts until sent.
+
 ## Apps
 
 Since 0.23 apps belong to the team: each is added once, with its keys, in `apps.json`, and a bot uses the ones in its

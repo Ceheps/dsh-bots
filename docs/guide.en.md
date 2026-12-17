@@ -195,6 +195,28 @@ widths. The Harness sidebar stays as you left it.
   does it ask for their reports back and answer you itself.
 - A thread quiet for a day leaves the Harness sidebar; a new reply brings it back, and the thread goes on where it was.
 
+### Open Agent Artifacts beside chat
+
+Local files keep their existing preview behavior, including scriptless HTML. For interactive pages and versions you
+can optionally connect [Open Agent Artifacts](https://github.com/kadaliao/open-agent-artifacts) (OAA).
+Adding the app does not upload existing files.
+
+1. Set `OAA_PUBLIC_URL` to the server origin, e.g. `https://studio.example.org`. Add the exact origin of the DSH Web
+   client (scheme, host and port) to `OAA_ALLOWED_ORIGINS`. Use separate trusted origins, preferably two HTTPS
+   subdomains of the same site.
+2. Create a dedicated OAA agent with access to the relevant pages and write permission to publish. Add **Open Agent
+   Artifacts** under **Apps**, enter the server origin without `/mcp` and the agent token, and connect the bot.
+   Use separate agents and connections if each author should have an identity of its own.
+3. Ask the bot to publish an interactive page to OAA and reply with a titled link in the form
+   `https://studio.example.org/p/<id>`. Publishing sends the page to that server. Creating a public share is separate.
+4. Click the card in a reply or in **Outputs**. The clock switches versions; **Live** returns to the latest page.
+   Switching versions reloads the embedded page and can discard unsaved input. **Reference page** and **Ask for
+   changes** stage a link in the current draft, including the selected version. Read the latest version before editing.
+
+The frame and version list use your browser's OAA login, never the agent token. If necessary, open the page externally
+and sign in. Check the allowed origins and third-party cookie policy if it only works outside Bots. No automatic SSO.
+Version switching applies to artifacts; documents and databases use their own native views.
+
 ## The board: every request as a card, filed under projects
 
 A **task** is a bot's view: one piece of work it took on. A **request** is yours: one thing you want. A request often

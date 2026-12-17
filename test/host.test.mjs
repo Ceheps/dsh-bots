@@ -1599,3 +1599,31 @@ test('the first start of 0.23 moves every bot\'s own apps to the team, backs the
   for (const dispose of hh2.effects) if (typeof dispose === 'function') dispose();
   await settle();
 });
+
+test('Open Agent Artifacts: normalize the trusted origin, isolate the agent token and never reuse it across sites', () => {
+  const { api } = channelHarness(fakeChannelModule().load);
+  const atlas = api.store.find('atlas');
+  const save = (app, bots) => api.routes['apps/save'].post({ app, bots });
+  const input = { template: 'open-agent-artifacts', serverName: 'artifacts', name: 'OAA' };
+  const origin = 'https://studio.example.org';
+  const token = 'oad_fake_local_test';
+  for (const bad of ['http://studio.example.org', origin + '/mcp', origin + '?x=1', origin + '#token', 'https://a@studio.example.org', 'javascript:alert(1)', '']) {
+    assert.equal(save({ ...input, values: { origin: bad, token } }).ok, false, bad);
+  }
+  assert.equal(save({ ...input, values: { origin } }).ok, false);
+  const { app } = save({ ...input, values: { origin: origin.toUpperCase() + '/', token } }, [atlas.id]);
+  assert.equal(app.issue, '');
+  assert.equal(app.values.origin, origin);
+  assert.equal(app.values.token, '••••••••');
+  assert.ok(!JSON.stringify(api.state()).includes(token));
+  assert.equal(save(app).ok, true);
+  assert.equal(save({ id: app.id }, []).ok, true);
+  assert.equal(save({ ...app, values: { ...app.values, origin: 'https://other.example' } }).ok, false);
+  const cfg = mcpConfigOf(api.library.get(app.id));
+  assert.equal(cfg.transport, 'streamable-http');
+  assert.equal(cfg.url, origin + '/mcp');
+  assert.deepEqual(cfg.headers, { Authorization: 'Bearer ' + token });
+  const local = save({ ...app, values: { origin: 'http://127.0.0.1:8848', token: 'oad_new' } });
+  assert.equal(local.ok, true);
+  assert.equal(mcpConfigOf(api.library.get(app.id)).url, 'http://127.0.0.1:8848/mcp');
+});

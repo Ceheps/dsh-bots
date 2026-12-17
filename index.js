@@ -37,7 +37,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 
 import { createStore, initialsOf, slugify, SKILL_RE, PALETTE, MAX_SKILLS, MAX_SKILLS_ON } from './lib/store.mjs';
-import { catalog as appCatalog, CATEGORIES, COMPUTER_USE, IMAGES_PLUGIN, mcpConfigFor } from './lib/apps.mjs';
+import { artifactOrigin, catalog as appCatalog, CATEGORIES, COMPUTER_USE, IMAGES_PLUGIN, mcpConfigFor } from './lib/apps.mjs';
 import { botsUsing, connectedApps, createAppStore, isChannelApp, MAX_CONNECTIONS, maskApp, unmaskApp } from './lib/app-store.mjs';
 import { planAppsMigration } from './lib/apps-migration.mjs';
 import { ABILITIES, denyFor } from './lib/abilities.mjs';
@@ -47,7 +47,7 @@ import { deskTasksOfLead, planLeadMigration, planTeamMigration } from './lib/tea
 import { maskedApp, scanExternalMcp } from './lib/mcp-import.mjs';
 import { createUnfurler } from './lib/unfurl.mjs';
 import { isLogoName, withLogo } from './lib/logos.mjs';
-import { askNoticeText, CHANNEL_LABELS, channelEntry, channelIssue, createChannels, credentialsOf, threadNote, turnFailedText } from './lib/channels.mjs';
+import { SECRET_MASK, askNoticeText, CHANNEL_LABELS, channelEntry, channelIssue, createChannels, credentialsOf, threadNote, turnFailedText } from './lib/channels.mjs';
 import { clipLine, createActivity, scrub } from './lib/activity.mjs';
 import { describeTiming, dmBody, dmHeader, isNoReply, NO_REPLY, noWaitReason, personaText, reportsGoDirect, ROUTER_DENY, textOf, timingFrom, timingOfEntry } from './lib/prompt.mjs';
 import { MAX_TEAMS, createSettings, normalizeTeamMeta } from './lib/settings.mjs';
@@ -596,11 +596,13 @@ export function apply(ctx, config, deps = {}) {
     }
     const apps = appsOf(bot).filter((a) => !isChannel(a));
     const appNames = [];
+    let artifacts = false;
     if (apps.length > 0 && mcpClient && typeof actx.plugin === 'function') {
       for (const app of apps) {
         try {
           const fiber = actx.plugin(mcpClient, mcpConfigOf(app, bot));
           appNames.push(app.serverName);
+          if (app.template === 'open-agent-artifacts') artifacts = true;
           disposers.push(() => fiber?.dispose?.());
           Promise.resolve(fiber).catch((error) => ctx.logger?.warn?.(`bots: app ${app.serverName} for @${bot.handle}: ${error?.message ?? error}`));
         } catch (error) {
@@ -623,7 +625,7 @@ export function apply(ctx, config, deps = {}) {
               const roster = store.list();
               const ticket = ticketId ? tickets.get(ticketId) : undefined;
               return now
-                ? personaText(now, roster, { skillsInline, skillNames, apps: appNames, channels: channelNames(roster), dispatcher: routerActive() ? 'router' : 'hands-on', tickets: true, teamNames: teamNamesForPrompt(), ...projectsForPersona(ticket), ...(ticket ? { ticket } : {}) })
+                ? personaText(now, roster, { skillsInline, skillNames, apps: appNames, artifacts, channels: channelNames(roster), dispatcher: routerActive() ? 'router' : 'hands-on', tickets: true, teamNames: teamNamesForPrompt(), ...projectsForPersona(ticket), ...(ticket ? { ticket } : {}) })
                 : '';
             },
           }),
@@ -7164,6 +7166,14 @@ export function apply(ctx, config, deps = {}) {
         delete input.enabled;
         let app;
         try {
+          if (template === 'open-agent-artifacts' && (!prev || 'values' in input)) {
+            const origin = artifactOrigin(input.values?.origin);
+            const token = String(input.values?.token ?? '').trim();
+            if (!token || (token === SECRET_MASK && (!prev?.values?.token || origin !== prev.values.origin))) {
+              return { ok: false, reason: 'Enter the Agent token for this Open Agent Artifacts server.' };
+            }
+            input.values = { origin, token };
+          }
           app = library.save({ ...unmaskApp(input, prev), template, ...(prev ? { id: prev.id } : {}) });
         } catch (error) {
           return { ok: false, reason: error?.message ?? String(error) };
