@@ -357,6 +357,27 @@ the dispatcher only); the other bots keep them.
 
 ## Open Agent Artifacts
 
+### Built-in local engine
+
+A local Web Host with the native package exposes `state.localArtifacts`. The `bots_artifact` tool supports
+`create(title, html)`, `read(id)` and `update(id, base_version, html)`. Calls require a Bot session and the
+corresponding file permission. A routing dispatcher hands off the work. A reply or report carries the returned
+`[[artifact:id|title]]` marker. An outdated base version fails without overwriting the latest version.
+
+The optional `@open-agent-artifacts/server` dependency supplies the engine and bundled UI. It binds to a random
+IPv4 loopback port on first use with a fresh signing secret. Storage is local and persists outside the chat
+cache. A separate Web-only POST to `/__dsh_bots/local-artifacts/view` accepts `{ id }`, checks the exact
+listener origin and returns the active address and a short-lived viewer grant. Only the host has the writer key.
+The embedded page consumes the token from a fragment, then renews by an origin- and window-checked message.
+No credentials go into the artifact marker. Never relay that route to the phone. Do not set `OAA_*` or `OAD_*`
+server overrides on the DSH process.
+
+For a platform-specific offline plugin archive, install dependencies (including optional packages) and run
+`node scripts/pack-local.mjs <output-directory>` on the target platform. This includes the matching native binary,
+runtime and MIT license. The universal package uses the package manager to select the correct binary.
+
+### External server
+
 The optional `open-agent-artifacts` app has `values.origin` (HTTPS origin or HTTP loopback) and a secret
 `values.token`. It connects to `<origin>/mcp` over Streamable HTTP with Bearer authentication. Changing origins
 requires a fresh token entry. The connected agent gets guidance to return a canonical `/p/<id>` URL after publishing.

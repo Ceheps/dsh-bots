@@ -41,6 +41,9 @@
       ]
     }
   },
+  "optionalDependencies": {
+    "@open-agent-artifacts/server": "0.7.0"
+  },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": ">=0.1.0-rc.6 <0.3.0"
   },

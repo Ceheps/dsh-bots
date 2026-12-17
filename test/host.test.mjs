@@ -1627,3 +1627,33 @@ test('Open Agent Artifacts: normalize the trusted origin, isolate the agent toke
   assert.equal(local.ok, true);
   assert.equal(mcpConfigOf(api.library.get(app.id)).url, 'http://127.0.0.1:8848/mcp');
 });
+
+test('local artifact tool runs without an app for a worker, never for the dispatcher, a restricted bot or an ordinary session', async () => {
+  const before = process.env.DSH_HOME;
+  process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'bots-oa-'));
+  const hh = fakeHarness();
+  const calls = [];
+  try {
+    const installed = apply(hh.ctx, {}, { localArtifacts: {
+      async run(args) { calls.push(args); return { text: 'ok' }; },
+      close() {},
+    } });
+    assert.equal(installed.state().localArtifacts, true);
+    assert.equal(installed.state().apps.length, 0);
+    const atlas = installed.store.find('atlas');
+    const editor = installed.store.save({ name: 'Editor' });
+    const denied = installed.store.save({ name: 'NoWriting', tools: { deny: ['write'] } });
+    const open = async (bot) => (await installed.routes.open.post({ id: bot.id })).sessionId;
+    const args = { action: 'create', title: 'Card', html: '<p>Hello</p>' };
+    const run = (sid) => hh.tools_call('bots_artifact', args, sid);
+    await assert.rejects(run('unrelated'), /worker/);
+    await assert.rejects(run(await open(atlas)), /worker/);
+    await assert.rejects(run(await open(denied)), /file access/);
+    await run(await open(editor));
+    assert.deepEqual(calls, [args]);
+    assert.equal(installed.routes['local-artifacts/view'], undefined, 'never register grants in the shared mobile route table');
+  } finally {
+    for (const dispose of hh.effects) dispose?.();
+    process.env.DSH_HOME = before;
+  }
+});

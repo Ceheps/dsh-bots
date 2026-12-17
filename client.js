@@ -2155,6 +2155,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const choices = m.notSent === true && Array.isArray(m.choices) ? m.choices.filter(isChatThread) : [];
       // The files it handed over (Bots 0.22); ones no bot_reply sent to a topic of the turn show here, marked so.
       const handed = deliveredOf(m);
+      const localPages = onArtifact ? localLinks(m.text) : [];
+      const replyText = localPages.length ? str(m.text).replace(LOCAL_MARKER, '').trim() : m.text;
       const unsent = m.notSent === true && !choices.length && handed.length > 0;
       // A teammate answering you itself, in this chat (the bot that did a task): its own face and name, the task.
       const worker = m.kind === 'reply' && m.from !== botId && from.kind === 'bot' && Boolean(ticketId);
@@ -2193,8 +2195,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                 h('span', { style: { display: 'inline-flex', paddingTop: 3, flex: 'none' } }, Icon.alert(12)),
                 h('span', { style: { minWidth: 0, overflowWrap: 'anywhere' } }, str(m.text)),
               )
-            : str(m.text).trim() || !handed.length
-              ? h('div', { className: 'dshb-reply', 'data-dsh-bots-reply-text': true }, h(Clamp, { t, text: m.text, lines: 24, variant: 'body' }))
+            : str(replyText).trim() || (!handed.length && !localPages.length)
+              ? h('div', { className: 'dshb-reply', 'data-dsh-bots-reply-text': true }, h(Clamp, { t, text: replyText, lines: 24, variant: 'body' }))
               : null,
           h(MessageImages, { t, images: imagesOf(m) }),
           unsent ? h('div', { 'data-dsh-bots-files-not-sent': handed.length, style: { fontSize: TINY, color: C.muted } }, t('deliveredNotSent')) : null,
@@ -2207,7 +2209,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                 t('notSentChats', { chats: choices.map((k) => threadName(t, k, names)).join(t('listSep')) }),
               )
             : null,
-          h(LinkCards, { t, text: m.text, onArtifact }),
+          localPages.map((page) => h(ArtifactButton, { key: page.url, page, t, open: onArtifact })),
+          h(LinkCards, { t, text: replyText, onArtifact }),
           worker && !grouped ? h('div', { 'data-dsh-bots-worker-task': ticketId }, h(TaskCard, { t, id: ticketId, botId: m.from })) : null,
         ),
       );
@@ -5966,7 +5969,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       for (const el of template.content.querySelectorAll('a,area')) el.replaceWith(...el.childNodes);
       return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">${template.innerHTML}`;
     }
-    // Only pages on an explicitly configured OAA server are eligible. Never turn arbitrary
+    // For external links, only pages on an explicitly configured OAA server are eligible. Never turn arbitrary
     // chat URLs, /s/ shares or local HTML into executable frames. No Agent credential here.
     function oaaOrigin(url) {
       if (!store.state?.apps?.some?.((a) => a.template === 'open-agent-artifacts')) return '';
@@ -5989,23 +5992,63 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const label = before.match(/\[([^\]\n]{1,120})\]\($/)?.[1];
       return { url, origin, id, title: label || id };
     }
+    const LOCAL_MARKER = /\[\[artifact:([a-zA-Z0-9_-]{1,128})\|([^\]\[|\r\n]{1,100})\]\]/g;
+    function localLinks(text) {
+      if (!store.state?.localArtifacts) return [];
+      const pages = new Map();
+      for (const [marker, id, title] of str(text).matchAll(LOCAL_MARKER)) {
+        pages.set(id, { id, title, marker, local: true, url: 'local:' + id });
+      }
+      return [...pages.values()];
+    }
     function artifactLinks(text) {
-      if (!store.state?.apps?.some?.((a) => a.template === 'open-agent-artifacts')) return [];
-      return linksIn(text).map((url) => artifactLink(url, text)).filter(Boolean);
+      const local = localLinks(text);
+      if (!store.state?.apps?.some?.((a) => a.template === 'open-agent-artifacts')) return local;
+      return local.concat(linksIn(text).map((url) => artifactLink(url, text)).filter(Boolean));
+    }
+    // The opaque id survives Host restarts. Resolve it only on demand, through the authenticated
+    // DSH panel. No listening port, viewer grant or writer key is taken from a chat message.
+    async function localView(id) {
+      const result = await postJson('local-artifacts/view', { id });
+      if (!result?.ok || !/^http:\/\/127\.0\.0\.1:\d+$/.test(result.origin) || !result.token ||
+          result.origin === globalThis.location?.origin) return null;
+      return result;
+    }
+    function LocalArtifact(props) {
+      const { t, page, onClose } = props;
+      const [view, setView] = useState(undefined);
+      const [retry, setRetry] = useState(0);
+      useEffect(() => {
+        let live = true;
+        setView(undefined);
+        void localView(page.id).then((v) => { if (live) setView(v); });
+        return () => { live = false; };
+      }, [page.id, retry]);
+      if (view) return h(ArtifactView, { ...props, grant: view.token,
+        page: { ...page, origin: view.origin, url: view.origin + '/p/' + page.id } });
+      return h(ResizablePane, { kind: 'preview', t, className: 'dshb-preview' },
+        h('div', { className: 'dshb-preview-head' }, h('b', { style: { flex: 1 } }, page.title),
+          h(Btn, { kind: 'ghost', title: t('close'), icon: Icon.close(), onClick: onClose })),
+        h('div', { className: 'dshb-results-empty', role: 'status' }, t(view === null ? 'oaLocalFail' : 'loading'),
+          view === null ? h(Btn, { onClick: () => setRetry((n) => n + 1) }, t('refresh')) : null));
     }
     function ArtifactButton({ t, page, open }) {
-      return h('button', { type: 'button', className: 'dshb-result-file dshb-oaa', title: page.url,
+      return h('button', { type: 'button', className: 'dshb-result-file dshb-oaa', title: page.local ? page.title : page.url,
         'data-dsh-bots-artifact': page.id, onClick: () => open(page) },
         h('span', { className: 'dshb-result-icon' }, Icon.layers(18)),
         h('span', { style: { minWidth: 0, flex: 1 } },
           h('b', { className: 'dshb-dfile-name' }, page.title),
-          h('span', { className: 'dshb-preview-path' }, t('oaPage') + ' · ' + new URL(page.url).host)),
+          h('span', { className: 'dshb-preview-path' }, page.local ? t('oaLocal') : t('oaPage') + ' · ' + new URL(page.url).host)),
         Icon.arrow(14));
     }
 
     // The viewer signs in to OAA independently. Trust only this frame and its exact origin;
     // navigation updates the draft target, never the set of trusted servers.
-    function ArtifactView({ t, page, composer, target, notify, onBack, onClose }) {
+    function ArtifactView({ t, page, composer, target, notify, onBack, onClose, grant }) {
+      const viewer = useRef(grant);
+      const authorize = () => {
+        if (page.local && viewer.current) frame.current?.contentWindow?.postMessage({ type: 'oad:token', token: viewer.current }, page.origin);
+      };
       const frame = useRef(null);
       const [current, setCurrent] = useState(page);
       const [pinned, setPinned] = useState(null);
@@ -6020,7 +6063,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         try {
           // Browser identity only. Never proxy a viewer's permission check through the bot.
           const r = await fetch(current.origin + '/api/v1/artifacts/' + current.id + '/versions', {
-            credentials: 'include', redirect: 'error', signal: request.signal, referrerPolicy: 'no-referrer', cache: 'no-store',
+            credentials: page.local ? 'omit' : 'include', redirect: 'error', signal: request.signal, referrerPolicy: 'no-referrer', cache: 'no-store',
+            ...(page.local ? { headers: { authorization: 'Bearer ' + viewer.current } } : {}),
           });
           const rows = r.ok && (await r.json()).versions;
           if (!Array.isArray(rows)) throw new Error('history unavailable');
@@ -6033,14 +6077,26 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       useEffect(() => () => history.current?.abort(), [current.id]);
       const [status, setStatus] = useState('loading');
       const [revision, setRevision] = useState(0);
+      const bootstrap = useRef({ token: grant });
       useEffect(() => {
         if (typeof window?.addEventListener !== 'function') return;
         const timer = setTimeout(() => setStatus((s) => s === 'loading' ? 'slow' : s), 9000);
         const receive = (event) => {
           if (!frame.current || event.source !== frame.current.contentWindow || event.origin !== page.origin) return;
           const msg = event.data;
-          if (msg?.type === 'oad:auth-required') return setStatus('auth');
+          if (msg?.type === 'oad:auth-required') {
+            if (!page.local) return setStatus('auth');
+            const source = event.source;
+            void localView(current.id).then((v) => {
+              if (source !== frame.current?.contentWindow) return;
+              if (!v || v.origin !== page.origin) return setStatus('auth');
+              viewer.current = v.token;
+              authorize();
+            });
+            return;
+          }
           if (!['oad:ready', 'oad:navigate'].includes(msg?.type) || typeof msg.pageId !== 'string' || !pageIdPattern.test(msg.pageId)) return;
+          if (page.local && msg.pageId !== page.id) return;
           if (msg.pageId !== current.id) { setVersions(null); setPinned(null); }
           setStatus('ready');
           setCurrent((old) => ({
@@ -6052,14 +6108,15 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         return () => { clearTimeout(timer); window.removeEventListener('message', receive); };
       }, [page.origin, current.id, revision]);
       const reload = (version) => {
+        bootstrap.current = { token: viewer.current };
         setPinned(version);
         setStatus('loading');
         setRevision((n) => n + 1);
       };
       const insert = (revise) => {
         if (!composer?.current) return notify(t('wsUnavailable'), 'error');
-        const link = pinned ? current.url + '/full?version=' + pinned : current.url;
-        const prompt = revise ? t('oaRequest', { url: link }) : link;
+        const link = page.local ? page.marker + (pinned ? ' v' + pinned : '') : pinned ? current.url + '/full?version=' + pinned : current.url;
+        const prompt = revise ? t(page.local ? 'oaLocalRequest' : 'oaRequest', { url: link }) : link;
         if (composer.current(null, prompt)) notify(t('wsAdded'));
       };
       return h(ResizablePane, { kind: 'preview', t, className: 'dshb-preview', 'aria-label': t('oaPage'), 'data-dsh-bots-artifact-pane': current.id },
@@ -6067,21 +6124,25 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           h('button', { type: 'button', className: 'dshb-dfile-act', 'aria-label': t('wsTitle'), onClick: onBack }, Icon.back(16)),
           h('div', { style: { flex: 1, minWidth: 0 } },
             h('div', { className: 'dshb-dfile-name', style: { color: C.primary } }, current.title),
-            h('div', { className: 'dshb-preview-path', title: current.url }, new URL(current.url).host)),
+            h('div', { className: 'dshb-preview-path', title: page.local ? page.title : current.url }, page.local ? t('oaLocal') : new URL(current.url).host)),
           h('button', { type: 'button', className: 'dshb-dfile-act', title: t('refresh'), 'aria-label': t('refresh'),
             onClick: () => reload(pinned) }, Icon.refresh()),
           h('button', { type: 'button', className: 'dshb-dfile-act', title: t('oaVersions'), 'aria-label': t('oaVersions'),
             'data-dsh-bots-artifact-history': true, 'aria-expanded': Boolean(versions), onClick: showHistory }, Icon.clock(15)),
-          h('a', { className: 'dshb-dfile-act', href: pinned ? current.url + '/full?version=' + pinned : current.url, rel: 'noopener noreferrer', target: '_blank', title: t('oaOpen'), 'aria-label': t('oaOpen') }, Icon.open()),
+          !page.local && h('a', { className: 'dshb-dfile-act', href: pinned ? current.url + '/full?version=' + pinned : current.url, rel: 'noopener noreferrer', target: '_blank', title: t('oaOpen'), 'aria-label': t('oaOpen') }, Icon.open()),
           h('button', { type: 'button', className: 'dshb-dfile-act', 'aria-label': t('close'), onClick: onClose }, Icon.close())),
         versions || pinned ? h('div', { className: 'dshb-oa-versions' },
           h('button', { type: 'button', 'aria-pressed': pinned === null, onClick: () => reload(null) }, t('oaLive')),
           Array.isArray(versions) ? versions.map((v) => h('button', { type: 'button', key: v, 'aria-pressed': pinned === v,
             'data-dsh-bots-artifact-version': v, onClick: () => reload(v) }, 'v' + v)) : h('span', null, versions ? t(versions === 'loading' ? 'loading' : 'oaHistoryError') : 'v' + pinned)) : null,
         status !== 'ready' ? h('div', { role: 'status', style: { padding: '6px 12px', color: C.muted, fontSize: SMALL } },
-          t(status === 'loading' ? 'loading' : 'oaFallback')) : null,
+          t(status === 'loading' ? 'loading' : page.local ? 'oaLocalFail' : 'oaFallback')) : null,
         h('iframe', { ref: frame, key: revision, title: current.title, referrerPolicy: 'no-referrer',
-          sandbox: 'allow-scripts allow-same-origin allow-forms', src: current.url + (pinned ? '/full?version=' + pinned + '&' : '?') + 'embed=1&lang=' + langOf(t),
+          sandbox: 'allow-scripts allow-same-origin allow-forms',
+          // OAA consumes the fragment before its first API call. Changing it on a renewal
+          // would reload the artifact; only take a new bootstrap value when switching frames.
+          src: current.url + (pinned ? '/full?version=' + pinned + '&' : page.local ? '/full?' : '?') + 'embed=1&lang=' + langOf(t)
+            + (page.local ? '#token=' + encodeURIComponent(bootstrap.current.token) : ''),
           style: { width: '100%', flex: 1, minHeight: 0, border: 0 } }),
         composer ? h('div', { className: 'dshb-result-actions' },
           h('span', { className: 'dshb-preview-path' }, t(`wsTarget_${target}`)),
@@ -6128,7 +6189,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         artifact: set ? (page) => open(null, null, page) : null,
         button(t) {
           const count = list.length + pages.length;
-          if (!set || (!count && !(sessionId && env.workspaceFiles()?.list))) return null;
+          if (!set || (!count && !store.state?.localArtifacts && !(sessionId && env.workspaceFiles()?.list))) return null;
           return h('button', { type: 'button', className: 'dshb-results-toggle', 'data-dsh-bots-workspace': target, title: t('wsTitle'),
             onClick: () => open() }, Icon.layers(14), t('wsTitle'), count ? h('b', null, count) : null);
         },
@@ -6230,6 +6291,9 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         typeof files?.list === 'function' && sessionId ? h(PreviewFolder, { key: sessionId, t, files, sessionId, menu: openMenu, root, onSelect: (next) => select({ sessionId, path: next }) }) : null,
         updated ? h('button', { type: 'button', className: 'dshb-results-toggle', style: { margin: '6px 12px' }, onClick: refresh,
           'data-dsh-bots-result-update': true }, Icon.refresh(13), t('wsUpdated')) : null,
+        !path && composer && store.state?.localArtifacts ? h('div', { style: { padding: '10px 14px 0' } },
+          h(Btn, { icon: Icon.plus(), 'data-dsh-bots-local-create': true, title: t('wsDraftHint'),
+            onClick: () => { if (composer.current?.(null, t('oaLocalCreate'))) env.notify(t('wsAdded')); } }, t('oaLocalNew'))) : null,
         path ? h(PreviewBody, { key: revision, t, files, sessionId, path, onGone: path === f.path ? preview.onGone : null, env, onQuote: setQuote })
           : h(OutputList, { t, list, pages, onArtifact: (page, query) => onSelect({ ...preview, page, query }), select, menu: openMenu, sessionDir: env.sessionDir, initialQuery: preview.query ?? '' }),
         path && composer ? h('div', { className: 'dshb-result-actions' },
@@ -11231,7 +11295,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const workspaceFiles = env.workspaceFiles?.();
       const env2 = {
         ...env,
-        setWorkspace: workspaceFiles || s.state?.apps?.some((a) => a.template === 'open-agent-artifacts') ? setPreview : null,
+        setWorkspace: workspaceFiles || s.state?.localArtifacts || s.state?.apps?.some((a) => a.template === 'open-agent-artifacts') ? setPreview : null,
         notify: showToast,
         openBot: (bot) =>
           Promise.resolve(env.openBot(bot)).then((ok) => {
@@ -11347,10 +11411,10 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             : null,
           h('div', { className: 'dshb-preview-layout' },
             h('div', { className: 'dshb-preview-main' }, main),
-            preview?.page ? (oaaOrigin(preview.page.url) ? h(ArtifactView, {
+            preview?.page ? (preview.page.local || oaaOrigin(preview.page.url) ? h(preview.page.local ? LocalArtifact : ArtifactView, {
               key: preview.page.url, t, page: preview.page, composer: preview.composer, target: preview.target, notify: showToast,
               onBack: () => setPreview({ ...preview, page: null }), onClose: () => setPreview(null),
-            }) : null) : preview && (workspaceFiles || preview.pages.length && !preview.path) ? h(FilePreview, { key: JSON.stringify([preview.target, preview.f.sessionId, preview.path, preview.f.seq, preview.f.index]), t, files: workspaceFiles, preview, onSelect: setPreview, onClose: () => setPreview(null), env: env2 }) : null,
+            }) : null) : preview && (workspaceFiles || (s.state?.localArtifacts || preview.pages.length) && !preview.path) ? h(FilePreview, { key: JSON.stringify([preview.target, preview.f.sessionId, preview.path, preview.f.seq, preview.f.index]), t, files: workspaceFiles, preview, onSelect: setPreview, onClose: () => setPreview(null), env: env2 }) : null,
           ),
         ),
         creating
@@ -11808,6 +11872,11 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         oaVersions: 'Versions',
         oaLive: 'Live',
         oaHistoryError: 'Version history unavailable. Check sign-in, access and allowed origins.',
+        oaLocal: 'Local artifact',
+        oaLocalNew: 'Create interactive artifact',
+        oaLocalCreate: 'Create an interactive artifact on this computer. Keep it local and return its card here.\n',
+        oaLocalRequest: 'Update this local artifact using its latest version. Return the updated card here.\n{url}\n\nChanges\n',
+        oaLocalFail: 'Cannot open this local artifact. Check that Bots is running on this computer.',
         oaPage: 'Open Agent Artifacts',
         oaOpen: 'Open in Open Agent Artifacts',
         oaReference: 'Reference page',
@@ -13155,6 +13224,11 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         oaVersions: '版本记录',
         oaLive: '当前版本',
         oaHistoryError: '无法读取版本记录，请检查登录、权限和允许的来源。',
+        oaLocal: '本机交互作品',
+        oaLocalNew: '创建交互作品',
+        oaLocalCreate: '请在本机创建一个交互作品，完成后把作品卡片发回这里。\n',
+        oaLocalRequest: '请读取本机作品的最新版本，在原作品上修改，再把新版卡片发回这里。\n{url}\n\n修改要求\n',
+        oaLocalFail: '无法打开本机作品，请确认在运行 Bots 的电脑上查看。',
         oaPage: '交互作品',
         oaOpen: '在作品库中打开',
         oaReference: '引用作品',

@@ -36,6 +36,7 @@ import { basename, isAbsolute, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 
+import { createLocalArtifacts, localOrigin, nativeAvailable } from './lib/local-artifacts.mjs';
 import { createStore, initialsOf, slugify, SKILL_RE, PALETTE, MAX_SKILLS, MAX_SKILLS_ON } from './lib/store.mjs';
 import { artifactOrigin, catalog as appCatalog, CATEGORIES, COMPUTER_USE, IMAGES_PLUGIN, mcpConfigFor } from './lib/apps.mjs';
 import { botsUsing, connectedApps, createAppStore, isChannelApp, MAX_CONNECTIONS, maskApp, unmaskApp } from './lib/app-store.mjs';
@@ -138,7 +139,7 @@ const AVATAR_ATTEMPTS = 3;
 /** Errors from a gateway or the network rather than from the request itself. */
 export const TRANSIENT = /\b(408|409|429|500|502|503|504|520|522|524)\b|connection (lost|reset|closed)|ECONNRESET|ETIMEDOUT|EPIPE|socket hang up|fetch failed|could not reach|did not answer within|overloaded|temporarily/i;
 
-export const TOOL_NAMES = ['bot_list', 'bot_create', 'bot_update', 'bot_delete', 'bot_send_message', 'bot_reply', 'bot_recall', 'bot_ticket', 'bot_need', 'bot_schedule', 'bots_memory_save', 'bots_memory_forget', 'bots_memory_search'];
+export const TOOL_NAMES = ['bots_artifact', 'bot_list', 'bot_create', 'bot_update', 'bot_delete', 'bot_send_message', 'bot_reply', 'bot_recall', 'bot_ticket', 'bot_need', 'bot_schedule', 'bots_memory_save', 'bots_memory_forget', 'bots_memory_search'];
 /** Message ids of the plugin's own deliveries start with this, so a retry can tell it already delivered one. */
 const MESSAGE_PREFIX = 'bots:';
 /** Where in the shared workspace the files people send in chat apps are saved (Bots 0.25.5). */
@@ -276,6 +277,10 @@ export function apply(ctx, config, deps = {}) {
   const setTimer = deps.setTimeout ?? setTimeout;
   const clearTimer = deps.clearTimeout ?? clearTimeout;
   const store = createStore(dir);
+  let webHost;
+  const local = deps.localArtifacts ?? createLocalArtifacts({ dir: join(homeDir(), 'bots'), getOrigin: () => localOrigin(webHost) });
+  const canCreate = () => !!(deps.localArtifacts || (nativeAvailable && localOrigin(webHost)));
+  ctx.effect(() => () => local.close(), 'bots: local artifacts');
   // The phone port (Bots 0.24, lib/mobile.mjs): the DSH Bots app reaches the routes below there. It listens only
   // while Harness's web server is mounted (see mountRoutes).
   const mobile = createMobileGateway({ dir, version: VERSION, logger: ctx.logger, qr: qrSvg, ...(deps.mobile ?? {}) });
@@ -625,7 +630,7 @@ export function apply(ctx, config, deps = {}) {
               const roster = store.list();
               const ticket = ticketId ? tickets.get(ticketId) : undefined;
               return now
-                ? personaText(now, roster, { skillsInline, skillNames, apps: appNames, artifacts, channels: channelNames(roster), dispatcher: routerActive() ? 'router' : 'hands-on', tickets: true, teamNames: teamNamesForPrompt(), ...projectsForPersona(ticket), ...(ticket ? { ticket } : {}) })
+                ? personaText(now, roster, { skillsInline, skillNames, apps: appNames, artifacts, localArtifacts: canCreate() && !router && !now.tools?.deny?.includes('write'), channels: channelNames(roster), dispatcher: routerActive() ? 'router' : 'hands-on', tickets: true, teamNames: teamNamesForPrompt(), ...projectsForPersona(ticket), ...(ticket ? { ticket } : {}) })
                 : '';
             },
           }),
@@ -5164,6 +5169,25 @@ export function apply(ctx, config, deps = {}) {
 
   const tools = [
     defineTool({
+      name: 'bots_artifact',
+      description: 'Create a private interactive HTML artifact on this computer, read it or update it with version checking. Only for Bots. Include the returned marker verbatim in the reply or report. Never sends the page to an external server.',
+      parameters: {
+        action: { type: 'string', enum: ['create', 'read', 'update'], required: true },
+        title: { type: 'string', description: 'Short title when creating.' },
+        id: { type: 'string', description: 'Artifact id for read or update.' },
+        base_version: { type: 'integer', description: 'For update, the latest version returned by read.' },
+        html: { type: 'string', description: 'Complete replacement HTML for create/update, with inline JS/CSS. No external dependencies.' },
+      },
+      output: { schema: anyValue, render: (_a, v) => text(v.text) },
+      execute: async (args, exec) => {
+        const { bot, sessionId } = actor(exec);
+        if (!bot || isRouterHome(bot, sessionId)) throw new Error('Ask a worker bot to make the local artifact.');
+        if (bot.tools?.deny?.includes(args.action === 'read' ? 'read' : 'write')) throw new Error('This bot does not have file access.');
+        if (!canCreate()) throw new Error('Local artifacts are unavailable on this Host. Offer a static file instead.');
+        return local.run(args);
+      },
+    }),
+    defineTool({
       name: 'bot_list',
       description: "List the user's bots: handle, name, role, team, status (of the bot's own conversation), open tasks (each works in a conversation of its own: how many are running, waiting or idle), bio, skills, apps and scheduled tasks. Use it before delegating to find the right bot.",
       parameters: {},
@@ -6496,6 +6520,7 @@ export function apply(ctx, config, deps = {}) {
       bots,
       // The team's apps (Bots 0.23); each bot's `apps` are the ones it is connected to.
       apps: teamAppsView(),
+      localArtifacts: canCreate(),
       primaryId: store.primary()?.id ?? null,
       // Set while the dispatcher's words are still the defaults (Bots 0.26.1): the panel asks for its own language.
       deskLangs: deskLangs(),
@@ -7749,6 +7774,31 @@ export function apply(ctx, config, deps = {}) {
   /** Every route goes to Harness's web server (the panel) and to the phone port (the app), which then listens. */
   const mountRoutes = (scope) => {
     if (!scope.webServer?.register) return;
+    // Local viewer credentials belong to the authenticated Web panel only, never mobile
+    // or bot tools. The allowed origin comes from the listener, never a caller's payload.
+    webHost = scope.webServer;
+    scope.effect(() => {
+      const server = scope.webServer;
+      const remove = server.register({
+        kind: 'exact', path: `${R}/local-artifacts/view`,
+        handler: (req, res) => {
+          const origin = localOrigin(server);
+          if (!origin || req.headers.origin !== origin || req.headers.host !== new URL(origin).host) {
+            res.statusCode = 403;
+            res.end();
+            return;
+          }
+          return postJson(req, res, async ({ id }) => {
+            try { return await local.view(id); }
+            catch { return { ok: false, reason: 'local-artifact-unavailable' }; }
+          }, 1024);
+        },
+      });
+      return () => {
+        if (webHost === server) webHost = null;
+        if (typeof remove === 'function') remove();
+      };
+    });
     const targets = [scope.webServer, mobile.registry];
     const web = { register: (route) => {
       // What comes through Harness's server is the panel, shown somewhere: noted, so the phone is not buzzed meanwhile.

@@ -5655,3 +5655,46 @@ test('OAA: pinned versions use viewer credentials and strictly numeric version l
   await v.rerender();
   assert.ok(findAll(v.tree, (n) => n.props['data-dsh-bots-composer'])[0].props.value.includes(oaPage + '/full?version=1'));
 });
+
+test('local artifacts: no server settings, no startup before click, no viewer address or grant in the draft', async () => {
+  const marker = '[[artifact:AB31|Route planner]]';
+  const v = await threadsChat({ items: [oaMessage('Ready\n' + marker)], state: { apps: [], localArtifacts: true } });
+  const base = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url, options) => {
+    if (!String(url).endsWith('/local-artifacts/view')) return base(url, options);
+    seen.push(JSON.parse(options.body));
+    return { ok: true, json: async () => ({ ok: true, origin: 'http://127.0.0.1:59088', token: 'test-viewer' }) };
+  };
+  assert.deepEqual(attrs(v.tree, 'data-dsh-bots-artifact'), ['AB31']);
+  assert.doesNotMatch(collect(v.tree).join(' '), /\[\[artifact:/);
+  click(v.tree, 'data-dsh-bots-workspace', 'chat');
+  await v.rerender();
+  click(v.tree, 'data-dsh-bots-local-create');
+  await v.rerender();
+  assert.equal(seen.length, 0);
+  const input = () => findAll(v.tree, (n) => n.props['data-dsh-bots-composer'])[0].props;
+  assert.match(input().value, /interactive artifact/);
+  click(v.tree, 'data-dsh-bots-artifact', 'AB31');
+  await v.rerender();
+  assert.deepEqual(seen, [{ id: 'AB31' }]);
+  const frame = findAll(v.tree, (n) => n.type === 'iframe')[0];
+  assert.match(frame.props.src, /^http:\/\/127\.0\.0\.1:59088\/p\/AB31/);
+  click(v.tree, 'data-dsh-bots-artifact-revise');
+  await v.rerender();
+  assert.ok(input().value.includes(marker));
+  assert.doesNotMatch(input().value, /127\.0\.0\.1|test-viewer/);
+  assert.equal(v.posts.filter((p) => p.path.endsWith('/send')).length, 0);
+});
+
+test('local artifacts: refuse a non-loopback preview grant and leave ordinary HTML static', async () => {
+  const v = await threadsChat({ items: [oaMessage('[[artifact:AB31|Planner]]')], state: { apps: [], localArtifacts: true } });
+  const base = globalThis.fetch;
+  globalThis.fetch = (url, options) => String(url).endsWith('/local-artifacts/view')
+    ? Promise.resolve({ ok: true, json: async () => ({ ok: true, origin: 'https://remote.example', token: 'test-viewer' }) })
+    : base(url, options);
+  click(v.tree, 'data-dsh-bots-artifact', 'AB31');
+  await v.rerender();
+  assert.equal(findAll(v.tree, (n) => n.type === 'iframe').length, 0);
+  assert.match(collect(v.tree).join(' '), /Cannot open this local artifact/);
+});

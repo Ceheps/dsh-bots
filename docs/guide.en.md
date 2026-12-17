@@ -195,7 +195,24 @@ widths. The Harness sidebar stays as you left it.
   does it ask for their reports back and answer you itself.
 - A thread quiet for a day leaves the Harness sidebar; a new reply brings it back, and the thread goes on where it was.
 
-### Open Agent Artifacts beside chat
+### Local interactive artifacts
+
+Choose **Outputs → Create interactive artifact** under the composer, describe what you want and send.
+You can also ask a bot directly. Open the card beside chat, use the clock to inspect earlier versions or
+choose **Ask for changes** to reference the current artifact in the draft. A routing dispatcher delegates
+this work to a worker with file access.
+
+No app setup, server address, account or agent token is required. Bots starts its local Open Agent Artifacts engine
+on demand. Each artifact is self-contained HTML (up to 512 KiB, inline CSS and JS). The team shares the library
+under `$DSH_HOME/bots/artifacts`. Bots with the corresponding permissions can work on an artifact by id.
+Deleting a chat does not remove the artifact. Never include credentials. Storage and viewing are local;
+generation and revisions still send the prompt and any content the bot reads to the configured model.
+
+Use the local DSH Web listener on the same computer. OAA 0.7.0 ships native modules for macOS and Linux on
+arm64 and x64. Hosts without the module or with a restrictive native code policy can still use static HTML.
+Local previews are unavailable on mobile and in remote browsers.
+
+### Optional external Open Agent Artifacts server
 
 Local files keep their existing preview behavior, including scriptless HTML. For interactive pages and versions you
 can optionally connect [Open Agent Artifacts](https://github.com/kadaliao/open-agent-artifacts) (OAA).
