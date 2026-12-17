@@ -894,6 +894,28 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
 .dshb-preview>.dshb-resizer{border-left:1px solid ${C.border}}
 .dshb-preview-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid ${C.border1};color:${C.muted}}
 .dshb-preview-path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:${TINY};color:${C.muted}}
+.dshb-results-toggle{display:inline-flex;align-items:center;gap:5px;background:${tint(C.label, 8)};color:${C.label};border:none;border-radius:7px;font:inherit;font-size:${SMALL};font-weight:600;cursor:pointer;padding:4px 8px;white-space:nowrap}
+.dshb-results-toggle:hover{background:${tint(C.label, 15)}}
+.dshb-results-toggle b{font-size:11px;font-variant-numeric:tabular-nums}
+.dshb-results-list{flex:1;padding:10px}
+.dshb-results-list>.dshb-input{width:100%;margin-bottom:8px}
+.dshb-results-empty{display:flex;flex-direction:column;align-items:center;gap:12px;color:${C.muted};font-size:${SMALL};text-align:center;padding:32px 18px}
+.dshb-result-row,.dshb-result-file,.dshb-result-actions{display:flex;align-items:center;gap:8px;min-width:0}
+.dshb-result-row{padding:4px 6px;border-radius:9px}
+.dshb-result-row:hover{background:${C.hover}}
+.dshb-result-file{flex:1;text-align:left;cursor:pointer;color:${C.primary};background:none;border:none;padding:6px 2px;font:inherit}
+.dshb-result-file b,.dshb-result-file .dshb-preview-path{display:block}
+.dshb-result-icon{display:grid;place-items:center;width:34px;height:38px;flex:none;border-radius:8px;color:${C.label};background:${tint(C.label, 9)}}
+.dshb-result-icon[data-kind="image"]{color:${C.ok};background:${tint(C.ok, 11)}}
+.dshb-result-actions{justify-content:flex-end;flex-wrap:wrap;padding:10px 14px;border-top:1px solid ${C.border1}}
+.dshb-result-actions>span{margin-right:auto}
+.dshb-result-image{display:block;width:100%;padding:12px;border:none;background:none;cursor:zoom-in;box-sizing:border-box}
+.dshb-result-image[aria-pressed=true]{cursor:zoom-out}
+.dshb-preview [data-dsh-bots-preview-folder]{max-height:40%;overflow:auto}
+.dshb-preview .dshb-mdf{font-size:14px;line-height:1.8;max-width:72ch;margin:0 auto;overflow-wrap:anywhere}
+.dshb-preview .dshb-mdf h3{font-size:1.4em;letter-spacing:-.02em;margin:6px 0 14px}
+.dshb-preview .dshb-mdf h4{font-size:1.1em;margin:20px 0 7px}
+.dshb-preview .dshb-mdf p{margin:0 0 12px}
 .dshb-preview-text{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:16px;font:inherit;line-height:1.65}
 @container dshb-content (max-width: ${paneSizes.preview.compact}px){.dshb-preview-layout{flex-direction:column}.dshb-preview{flex-basis:44%;border-left:none;border-top:1px solid ${C.border}}}
 .dshb-dfiles{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
@@ -3102,7 +3124,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
     }
 
     /** Keep draft updates, including IME preedit, out of the message list and task reports. */
-    function MessageComposer({ t, env, toast, kind, id = true, scope, placeholder, input, draftRef, quote, onCancelQuote, sending, onSend }) {
+    function MessageComposer({ t, env, toast, kind, id = true, scope, placeholder, input, draftRef, workspaceDraft, quote, onCancelQuote, sending, onSend }) {
       const [text, setText] = useState('');
       const att = useAttachments(t, toast);
       const dropper = useImageDrop(att);
@@ -3112,6 +3134,33 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         draftRef.current = setText;
         return () => { draftRef.current = null; };
       }, [draftRef]);
+      const ownInput = useRef(null);
+      const field = input ?? ownInput;
+      useEffect(() => {
+        if (!workspaceDraft) return;
+        workspaceDraft.current = (path, prompt) => {
+          if (sending) {
+            toast?.(t('wsBusy'), 'error');
+            return false;
+          }
+          if (!att.files.includes(path) && att.files.length >= MAX_ATTACH) {
+            toast?.(t('filesMax', { n: MAX_ATTACH }), 'error');
+            return false;
+          }
+          att.addFile(path);
+          if (prompt) setText((before) => (before ? before + '\n\n' : '') + prompt);
+          const el = field.current;
+          el?.focus?.();
+          if (prompt && el) requestAnimationFrame(() => {
+            if (field.current === el && document.activeElement === el) {
+              el.setSelectionRange(el.value.length, el.value.length);
+              el.scrollTop = el.scrollHeight;
+            }
+          });
+          return true;
+        };
+        return () => { workspaceDraft.current = null; };
+      }, [workspaceDraft, att.files, sending, t, toast, field]);
       const chat = kind === 'chat';
       const thread = kind === 'thread';
       const prefix = chat ? 'data-dsh-bots-' : `data-dsh-bots-${kind}-`;
@@ -3139,7 +3188,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           h(FileButton, { t, att, attr: kind, size }),
           h('textarea', {
             [`${prefix}composer`]: id,
-            ref: input,
+            ref: field,
             value: text,
             rows: Math.min(chat ? 8 : 6, text.split('\n').length),
             'aria-label': kind === 'ticket' ? t('taskMessageLabel') : kind === 'need' ? t('needMessageLabel') : undefined,
@@ -3177,6 +3226,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const running = live.status === 'running' || Boolean(live.activity);
       const items = mergeLocal(listed, local);
       const index = threadIndex(items ?? [], threads);
+      const workspaceDraft = useRef(null);
+      const outputs = useWorkspace(env, [...index.main].reverse().flatMap(deliveredOf), bot.sessionId, workspaceDraft, 'chat');
       // A thread answering now, or work the bot handed itself: the chat shows the bot at work at its end, where the answer will be.
       const answering = !running && [...index.roots.values()].some((r) => threadFacts(r).answering);
       let ownWork = null;
@@ -3289,7 +3340,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
               items === null
                 ? h('div', { style: { padding: 24, color: C.faint, fontSize: SMALL, textAlign: 'center' } }, failed ? t('unavailable') : t('loading'))
                 : h(MessageList, {
-                    t, onPreview: env.previewHere,
+                    t, onPreview: outputs.preview,
                     items,
                     botId: bot.id,
                     fold,
@@ -3311,12 +3362,13 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
               // Questions of its own conversation; a task's wait in the task.
               h(AskCards, { t, sessionId: bot.sessionId, env, onAnswered: () => void reload() }),
               h(MessageComposer, {
-                t, env, toast, kind: 'chat', scope: `bot=${encodeURIComponent(bot.id)}`, placeholder: t('composer', { handle: bot.handle }),
+                t, env, toast, workspaceDraft, kind: 'chat', scope: `bot=${encodeURIComponent(bot.id)}`, placeholder: t('composer', { handle: bot.handle }),
                 input, draftRef, quote, onCancelQuote: () => setQuote(null), onSend: send,
               }),
               h(
                 'div',
                 { style: { display: 'flex', alignItems: 'center', gap: 6, marginTop: 7, fontSize: TINY, color: C.faint, flexWrap: 'wrap' } },
+                outputs.button(t),
                 h('span', null, t('composerHint')),
                 h('span', { style: { flex: 1 } }),
                 bot.topic ? h('span', { 'data-dsh-bots-topic': true, title: t('topicNow', { when: fmtAgo(t, bot.topic.startedAt), n: bot.topic.tasks, ctx: fmtNum(bot.topic.context) }) }, t('topicShort', { n: bot.topic.tasks, ctx: fmtNum(bot.topic.context) })) : null,
@@ -3367,6 +3419,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const replies = list
         .filter((m) => inThread(m, rootId) && !seenIds.has(m.id) && seenIds.add(m.id))
         .sort((a, b) => (toMs(a.at) || 0) - (toMs(b.at) || 0));
+      const workspaceDraft = useRef(null);
+      const outputs = useWorkspace(env, [...replies].reverse().concat(root).flatMap(deliveredOf), bot.sessionId, workspaceDraft, 'thread');
       const summary = Array.isArray(items) ? summaryOf(threads, rootId) : known?.summary ?? null;
       const facts = threadFacts({ summary, replies: [] });
       const stick = useStickToBottom(`${replies.length}:${replies[replies.length - 1]?.id ?? ''}`);
@@ -3414,6 +3468,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             h('span', { style: { fontWeight: 700, fontSize: SMALL } }, t('threadPaneTitle')),
             h('span', { 'data-dsh-bots-thread-title': true, style: { fontSize: TINY, color: C.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, root ? excerpt(root.text, 80) : ''),
           ),
+          outputs.button(t),
           h('button', { type: 'button', className: 'dshb-btn dshb-btn-ghost dshb-btn-sm dshb-btn-icon', 'data-dsh-bots-thread-close': rootId, title: t('closeThread'), 'aria-label': t('closeThread'), onClick: onClose }, Icon.close(14)),
         ),
         facts.tickets.length ? h('div', { 'data-dsh-bots-thread-tasks': facts.tickets.length, style: { padding: '6px 10px', borderBottom: `1px solid ${C.border1}`, display: 'flex', flexDirection: 'column', gap: 2, maxHeight: '32%', overflow: 'auto' } }, facts.tickets.map((row) => h(TaskRow, { key: row.id, t, row }))) : null,
@@ -3423,7 +3478,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           h(
             'div',
             { ref: stick.content },
-            root ? h(MessageList, { t, onPreview: env.previewHere, items: [root], botId: bot.id, onReply: pick, onRetry, empty: null }) : null,
+            root ? h(MessageList, { t, onPreview: outputs.preview, items: [root], botId: bot.id, onReply: pick, onRetry, empty: null }) : null,
             h(
               'div',
               { className: 'dshb-threaddiv', 'data-dsh-bots-thread-count': count },
@@ -3433,7 +3488,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             ),
             replies.length
               ? h(MessageList, {
-                  t, onPreview: env.previewHere,
+                  t, onPreview: outputs.preview,
                   items: replies,
                   botId: bot.id,
                   onReply: pick,
@@ -3457,7 +3512,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           'div',
           { style: { padding: '8px 12px 12px', borderTop: `1px solid ${C.border1}` } },
           h(MessageComposer, {
-            t, env, toast, kind: 'thread', id: rootId, scope: `bot=${encodeURIComponent(bot.id)}`, placeholder: t('threadComposer'),
+            t, env, toast, workspaceDraft, kind: 'thread', id: rootId, scope: `bot=${encodeURIComponent(bot.id)}`, placeholder: t('threadComposer'),
             quote, onCancelQuote: () => setQuote(null), onSend: send,
           }),
         ),
@@ -4545,6 +4600,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const { data: pdata } = useJson('projects', STATE_POLL_MS * 6);
       // The other cards, for what this one may wait for (Bots 0.13).
       const { data: ndata } = useJson('needs?limit=300', STATE_POLL_MS * 6);
+      const workspaceDraft = useRef(null);
       const [confirm, setConfirm] = useState(false);
       const [draft, setDraft] = useState(null);
       const [busy, setBusy] = useState(false);
@@ -4875,14 +4931,14 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                     'div',
                     { style: { maxWidth: 820 } },
                     h(MessageComposer, {
-                      t, env, toast, kind: 'need', id: v.id, scope: `card=1${v.projectId ? `&project=${encodeURIComponent(v.projectId)}` : ''}`,
+                      t, env, toast, workspaceDraft, kind: 'need', id: v.id, scope: `card=1${v.projectId ? `&project=${encodeURIComponent(v.projectId)}` : ''}`,
                       placeholder: t('needMessagePlaceholder'), sending, onSend: send,
                     }),
                     h('div', { style: { marginTop: 7, fontSize: TINY, color: C.faint } }, t('needMessageHint', { name: front?.name ?? t('dispatcher') })),
                   ),
                 ),
           ),
-          history ? h(NeedHistoryPane, { t, need: v, version: sent, env, onClose: () => setHistory(false), onOpenTask }) : null,
+          history ? h(NeedHistoryPane, { t, workspaceDraft: v.status === 'todo' ? null : workspaceDraft, need: v, version: sent, env, onClose: () => setHistory(false), onOpenTask }) : null,
         ),
         confirm
           ? h(Confirm, {
@@ -4917,12 +4973,13 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
      * Everything said about a request, oldest first, as a thread beside its page: the person's words, each task
      * handed out for it, and every report of those tasks. A task opens from its line; `version` loads it again.
      */
-    function NeedHistoryPane({ t, need, version, env, onClose, onOpenTask }) {
+    function NeedHistoryPane({ t, workspaceDraft, need, version, env, onClose, onOpenTask }) {
       const { data, failed, reload } = useJson(`needs/${encodeURIComponent(need.id)}/history`, STATE_POLL_MS);
       useEffect(() => {
         if (version) void reload();
       }, [version]);
       const items = (Array.isArray(data?.items) ? data.items : []).filter((x) => x && typeof x === 'object' && ['ask', 'task', 'report'].includes(x.kind));
+      const outputs = useWorkspace(env, [...items].reverse().flatMap((x) => x.kind === 'report' ? x.files ?? [] : []), null, workspaceDraft, 'need');
       const stick = useStickToBottom(`${items.length}:${items.at(-1)?.at ?? ''}`);
       const when = (at) => h('span', { title: fmtDate(toMs(at)) }, fmtAgo(t, at));
       const item = (x, i) => {
@@ -4962,7 +5019,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             h('button', { type: 'button', className: 'dshb-link', 'data-dsh-bots-need-history-report-task': x.ticket, onClick: () => onOpenTask(x.ticket), style: { fontSize: TINY } }, t('openTask')),
           ),
           h('div', { style: { maxWidth: '100%', minWidth: 0, padding: '8px 12px', borderRadius: '4px 14px 14px 14px', background: C.layer2, border: `1px solid ${C.border1}`, fontSize: FONT } }, h(Clamp, { t, text: str(x.text), lines: 10 })),
-          h(DeliveredFiles, { t, files: x.files, onPreview: env?.previewHere }),
+          h(DeliveredFiles, { t, files: x.files, onPreview: outputs.preview }),
         );
       };
       return h(
@@ -4984,6 +5041,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             h('span', { style: { fontWeight: 700, fontSize: SMALL } }, t('needHistory')),
             h('span', { style: { fontSize: TINY, color: C.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, [need.ref, str(need.title)].filter(Boolean).join(' · ')),
           ),
+          outputs.button(t),
           h('button', { type: 'button', className: 'dshb-btn dshb-btn-ghost dshb-btn-sm dshb-btn-icon', 'data-dsh-bots-need-history-close': need.id, title: t('needHistoryClose'), 'aria-label': t('needHistoryClose'), onClick: onClose }, Icon.close(14)),
         ),
         h(
@@ -5007,6 +5065,10 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const [busy, setBusy] = useState('');
       const [sending, setSending] = useState(false);
       const v = ticketViewOf(data);
+      const workspaceDraft = useRef(null);
+      const reports = (Array.isArray(v?.reports) ? v.reports : []).filter((r) => r && typeof r === 'object').sort((a, b) => (toMs(b.at) || 0) - (toMs(a.at) || 0));
+      const outputs = useWorkspace(env, reports.flatMap((r) => r.files ?? []),
+        v?.sessionId, v?.archived || v?.archivedAt ? null : workspaceDraft, 'ticket');
       const back = h('button', { type: 'button', className: 'dshb-link', 'data-dsh-bots-tasks-back': true, onClick: onBack, style: { display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: SMALL } }, Icon.back(12), t('allTasks'));
       if (!v) {
         return h(
@@ -5061,8 +5123,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const via = v.via ?? origin.via ?? (fromPanelThread ? '' : originThread?.kind);
       const parentId = typeof v.parentId === 'string' ? v.parentId : typeof v.parent === 'string' ? v.parent : v.parent?.id;
       const children = (Array.isArray(v.children) ? v.children : []).map((c) => (typeof c === 'string' ? c : c?.id)).filter((c) => typeof c === 'string');
-      // The latest report first, so a long task is read from the top.
-      const reports = (Array.isArray(v.reports) ? v.reports : []).filter((r) => r && typeof r === 'object').slice().sort((a, b) => (toMs(b.at) || 0) - (toMs(a.at) || 0));
       const runs = (Array.isArray(v.runs) ? v.runs : []).filter((r) => r && typeof r === 'object');
       // The Host's totals also count calls outside a run (the task's memory summary); else the runs' sum.
       const total = v.usage && typeof v.usage === 'object' ? v.usage : null;
@@ -5086,7 +5146,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         h(
           'header',
           { style: { padding: '14px 24px 14px', borderBottom: `1px solid ${C.border1}`, display: 'flex', flexDirection: 'column', gap: 8 } },
-          h('div', null, back),
+          h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } }, back, outputs.button(t)),
           h(
             'div',
             { style: { display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' } },
@@ -5163,7 +5223,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                           // The latest one is read in full; older ones fold (it folds again once a newer one comes).
                           h('div', { style: { padding: '8px 12px', borderRadius: '4px 14px 14px 14px', background: C.layer2, border: `1px solid ${C.border1}`, fontSize: FONT, minWidth: 0 } }, h(Clamp, { key: i === 0 ? 'latest' : 'older', t, text: r.text, lines: 14, defaultOpen: i === 0 })),
                           // The files the worker handed over with it (Bots 0.22).
-                          h(DeliveredFiles, { t, files: r.files, onPreview: env.previewHere }),
+                          h(DeliveredFiles, { t, files: r.files, onPreview: outputs.preview }),
                         ),
                       ),
                     ),
@@ -5202,7 +5262,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                 { style: { maxWidth: 820 } },
                 h(AskCards, { t, sessionId: v.sessionId, env, onAnswered: () => void reload() }),
                 h(MessageComposer, {
-                  t, env, toast, kind: 'ticket', id, scope: `ticket=${encodeURIComponent(id)}`,
+                  t, env, toast, workspaceDraft, kind: 'ticket', id, scope: `ticket=${encodeURIComponent(id)}`,
                   placeholder: stage === 'question' ? t('taskAnswerPlaceholder', { name }) : t('taskMessagePlaceholder'), sending, onSend: send,
                 }),
                 // A task for a card: the message is kept in the dispatcher's chat too.
@@ -5672,7 +5732,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       });
     }
 
-    function PreviewFolder({ t, files, sessionId, onSelect }) {
+    function PreviewFolder({ t, files, sessionId, onSelect, menu, root }) {
       const [folder, setFolder] = useState(null);
       const request = useRef(null);
       useEffect(() => () => {
@@ -5719,7 +5779,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         };
         return h(
           'button',
-          { ...button, key: name, 'data-dsh-bots-preview-folder-entry': path, 'data-kind': type, title: path, style: rowStyle, onClick: directory ? () => browse(path) : select },
+          { ...button, key: name, 'data-dsh-bots-preview-folder-entry': path, 'data-kind': type, title: path, style: rowStyle, onContextMenu: directory ? undefined : (e) => menu(e, { sessionId, path }), onClick: directory ? () => browse(path) : select },
           directory ? Icon.folder(13) : Icon.file(13),
           h('span', { style: ellipsis }, directory ? `${name}/` : name),
         );
@@ -5736,6 +5796,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           'button',
           { ...button, 'data-dsh-bots-preview-folder-toggle': true, 'aria-expanded': !!current, onClick: current ? close : () => browse('.'), style: { ...rowStyle, width: '100%' } },
           Icon.folder(14), t('previewFolderLabel'),
+          root ? h('span', { className: 'dshb-preview-path', title: root }, baseName(root)) : null,
           h('span', { style: { display: 'inline-flex', marginLeft: 'auto', transform: current ? undefined : 'rotate(-90deg)' } }, Icon.chevron(12)),
         ),
         current && h(
@@ -5771,7 +5832,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
      * computer (when Harness can) and download it. Each is reached by where Harness recorded it.
      */
     function DeliveredFiles({ t, files, align, onPreview }) {
-      const list = (Array.isArray(files) ? files : []).filter((f) => f && typeof f.path === 'string' && f.path !== '' && typeof f.sessionId === 'string' && Number.isSafeInteger(f.seq) && Number.isSafeInteger(f.index));
+      const list = (Array.isArray(files) ? files : []).filter(isDelivery);
       if (!list.length) return null;
       return h('div', { className: 'dshb-dfiles', 'data-dsh-bots-delivered': list.length, style: align ? { justifyContent: align } : undefined }, list.map((f) => h(DeliveredCard, { key: `${f.sessionId}:${f.seq}:${f.index}`, t, f, onPreview })));
     }
@@ -5888,21 +5949,147 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       for (const el of template.content.querySelectorAll('a,area')) el.replaceWith(...el.childNodes);
       return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">${template.innerHTML}`;
     }
-    function FilePreview({ t, preview, files, onSelect, onClose, env }) {
-      const { f, path } = preview;
-      const name = baseName(path);
-      return h(ResizablePane, { kind: 'preview', t, className: 'dshb-preview', 'data-dsh-bots-preview-pane': name, 'aria-label': `${t('previewHere')}: ${name}` },
-        h('div', { className: 'dshb-preview-head' }, Icon.file(20),
-          h('div', { style: { flex: 1, minWidth: 0 } },
-            h('div', { className: 'dshb-dfile-name', style: { color: C.primary } }, name),
-            h('div', { className: 'dshb-preview-path', title: path }, path)),
-          h('button', { type: 'button', className: 'dshb-dfile-act', title: t('close'), 'aria-label': t('close'), 'data-dsh-bots-preview-close': true, onClick: onClose }, Icon.close(16))),
-        typeof files.list === 'function' ? h(PreviewFolder, { t, files, sessionId: f.sessionId, onSelect }) : null,
-        h(PreviewBody, { key: path, t, files, sessionId: f.sessionId, path, onGone: path === f.path ? preview.onGone : null, env }),
-      );
+    // A workspace lives beside one composer. Keep a delivery's original session even when
+    // a task reports to a different bot. Only the visible conversation supplies its files.
+    const isDelivery = (f) => f && typeof f.path === 'string' && f.path !== '' && typeof f.sessionId === 'string' && f.sessionId && Number.isSafeInteger(f.seq) && Number.isSafeInteger(f.index);
+    function useWorkspace(env, deliveries, sessionId, composer, target) {
+      const owner = useRef(false);
+      const byPath = new Map();
+      for (const f of deliveries) {
+        if (!isDelivery(f)) continue;
+        const id = JSON.stringify([f.sessionId, f.path]);
+        if (!byPath.has(id)) byPath.set(id, f);
+      }
+      const list = Array.from(byPath.values());
+      const set = env.setWorkspace;
+      // Keep the list live when a report arrives, without changing the selected file or draft.
+      const signature = JSON.stringify(list);
+      useEffect(() => {
+        if (set && owner.current) set((p) => p?.owner === owner ? { ...p, list, composer, home: sessionId } : p);
+      }, [signature, sessionId, composer, set]);
+      useEffect(() => () => {
+        if (owner.current) set?.((p) => p?.owner === owner ? null : p);
+      }, [set]);
+      const open = (f, onGone) => {
+        owner.current = true;
+        set({ owner, list, composer, target, home: sessionId, f: f ?? { sessionId: sessionId || list[0]?.sessionId }, path: f?.path ?? '', onGone });
+      };
+      return {
+        preview: set ? open : null,
+        button(t) {
+          if (!set || (!list.length && !(sessionId && env.workspaceFiles()?.list))) return null;
+          return h('button', { type: 'button', className: 'dshb-results-toggle', 'data-dsh-bots-workspace': target, title: t('wsTitle'),
+            onClick: () => open() }, Icon.layers(14), t('wsTitle'), list.length ? h('b', null, list.length) : null);
+        },
+      };
     }
-    function PreviewBody({ t, files, sessionId, path, onGone, env }) {
+
+    function OutputList({ t, list, select, menu }) {
+      const [query, setQuery] = useState('');
+      const shown = list.filter((f) => [f.path, f.description].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+      return h('div', { className: 'dshb-scroll dshb-results-list' },
+        list.length > 5 || query ? h('input', { className: 'dshb-input', type: 'search', placeholder: t('wsSearch'), 'aria-label': t('wsSearch'), value: query, onChange: (e) => setQuery(e.target.value) }) : null,
+        !shown.length ? h('div', { className: 'dshb-results-empty' }, Icon.layers(28), query ? t('wsNoMatch') : t('wsEmpty')) : null,
+        shown.map((f) => {
+          const kind = previewKind(f.path);
+          return h('div', { key: JSON.stringify([f.sessionId, f.path]), className: 'dshb-result-row', onContextMenu: (e) => menu(e, f) },
+            h('button', { type: 'button', className: 'dshb-result-file', title: f.path, onClick: () => select(f), 'data-dsh-bots-result': f.path },
+              h('span', { className: 'dshb-result-icon', 'data-kind': kind.split('/')[0] }, kind.startsWith('image/') ? Icon.image(18) : Icon.file(18)),
+              h('span', { style: { minWidth: 0 } },
+                h('b', { className: 'dshb-dfile-name' }, baseName(f.path)),
+                h('span', { className: 'dshb-preview-path' }, f.missing ? t('deliveredGone') : f.description || f.path))),
+            h('button', { type: 'button', className: 'dshb-dfile-act', 'aria-label': t('more') + ' · ' + baseName(f.path), onClick: (e) => menu(e, f) }, Icon.dots(16)));
+        }));
+    }
+
+    function FilePreview({ t, preview, files, onSelect, onClose, env }) {
+      const { f, path, list, composer, target } = preview;
+      const [revision, setRevision] = useState(0);
+      const [menu, setMenu] = useState(null);
+      const [quote, setQuote] = useState('');
+      const sessionId = f.sessionId;
+      const root = env.sessionDir?.(sessionId);
+      const latest = list.find((entry) => entry.sessionId === sessionId && entry.path === path);
+      const updated = latest && Number.isSafeInteger(f.seq) && latest.seq > f.seq;
+      const absolute = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/;
+      const refPath = (entry) => {
+        if (absolute.test(entry.path)) return entry.path;
+        // A relative path from a relayed report must never resolve under the receiving bot.
+        if (root && entry.sessionId === sessionId && absolute.test(root)) return root.replace(/[\\/]+$/, '') + '/' + entry.path;
+        return preview.home === entry.sessionId ? entry.path : '';
+      };
+      const add = (entry, revise, selection = '') => {
+        const ref = refPath(entry);
+        if (!composer?.current || !ref) return env.notify(t('wsUnavailable'), 'error');
+        const prompt = selection ? t('wsExcerpt', { text: selection }) : revise ? t('wsPrompt') : '';
+        if (composer.current(ref, prompt)) env.notify(t('wsAdded'));
+      };
+      const openMenu = (e, entry) => {
+        e.preventDefault();
+        const rect = e.currentTarget?.getBoundingClientRect?.();
+        const x = e.clientX || rect?.right || 0, y = e.clientY || rect?.bottom || 0;
+        const host = e.currentTarget?.closest?.('.dshb-preview')?.getBoundingClientRect?.();
+        setMenu({ entry, left: Math.max(4, Math.min(x - (host?.left ?? 0), (host?.width ?? 240) - 214)),
+          top: Math.max(4, Math.min(y - (host?.top ?? 0), (host?.height ?? 240) - 176)) });
+      };
+      const copy = async (value) => {
+        try { await navigator.clipboard.writeText(value); env.notify(t('copied')); }
+        catch { env.notify(t('wsCopyFailed'), 'error'); }
+      };
+      const select = (entry) => onSelect({ ...preview, f: entry, path: entry.path, onGone: undefined });
+      const refresh = () => {
+        if (updated) select(latest);
+        else { setRevision((n) => n + 1); setQuote(''); }
+      };
+      const current = path === f.path ? f : { sessionId, path };
+      const menuItems = menu && [
+        { id: 'preview', label: t('previewHere'), icon: Icon.eye(), run: () => select(menu.entry) },
+        { id: 'copy', label: t('wsCopy'), icon: Icon.file(), run: () => copy(refPath(menu.entry) || menu.entry.path) },
+        ...(composer ? [
+          { id: 'attach', label: t('wsAttach'), icon: Icon.plus(), disabled: !refPath(menu.entry), run: () => add(menu.entry, false) },
+          { id: 'revise', label: t('wsRevise'), icon: Icon.edit(), disabled: !refPath(menu.entry), run: () => add(menu.entry, true) },
+        ] : []),
+      ];
+      const file = path ? baseName(path) : t('wsTitle');
+      return h(ResizablePane, { kind: 'preview', t, className: 'dshb-preview', 'data-dsh-bots-preview-pane': file, 'aria-label': file },
+        h('div', { className: 'dshb-preview-head' },
+          path ? h('button', { type: 'button', className: 'dshb-dfile-act', title: t('wsTitle'), 'aria-label': t('wsTitle'), 'data-dsh-bots-results-back': true,
+            onClick: () => onSelect({ ...preview, path: '', onGone: undefined }) }, Icon.back(16)) : Icon.layers(18),
+          h('div', { style: { flex: 1, minWidth: 0 } },
+            h('div', { className: 'dshb-dfile-name', style: { color: C.primary } }, file),
+            h('div', { className: 'dshb-preview-path', title: path || root }, path || t('wsCount', { n: list.length }))),
+          path ? h('button', { type: 'button', className: 'dshb-dfile-act', title: t('refresh'), 'aria-label': t('refresh'), 'data-dsh-bots-result-refresh': true,
+            onClick: refresh }, Icon.refresh()) : null,
+          path ? h('button', { type: 'button', className: 'dshb-dfile-act', 'aria-label': t('more'), onClick: (e) => openMenu(e, current) }, Icon.dots()) : null,
+          h('button', { type: 'button', className: 'dshb-dfile-act', title: t('close'), 'aria-label': t('close'), 'data-dsh-bots-preview-close': true, onClick: onClose }, Icon.close(16))),
+        typeof files.list === 'function' && sessionId ? h(PreviewFolder, { key: sessionId, t, files, sessionId, menu: openMenu, root, onSelect: (next) => select({ sessionId, path: next }) }) : null,
+        updated ? h('button', { type: 'button', className: 'dshb-results-toggle', style: { margin: '6px 12px' }, onClick: refresh,
+          'data-dsh-bots-result-update': true }, Icon.refresh(13), t('wsUpdated')) : null,
+        path ? h(PreviewBody, { key: revision, t, files, sessionId, path, onGone: path === f.path ? preview.onGone : null, env, onQuote: setQuote })
+          : h(OutputList, { t, list, select, menu: openMenu }),
+        path && composer ? h('div', { className: 'dshb-result-actions' },
+          h('span', { className: 'dshb-preview-path', title: t('wsDraftHint') }, t(`wsTarget_${target}`)),
+          h(Btn, { size: 'sm', icon: Icon.plus(13), title: t('wsDraftHint'), 'data-dsh-bots-result-attach': true, onClick: () => add(current, false) }, t('wsAttach')),
+          h(Btn, { size: 'sm', kind: 'primary', icon: Icon.edit(13), title: t('wsDraftHint'), 'data-dsh-bots-result-revise': true, onMouseDown: (e) => e.preventDefault(),
+            onClick: () => add(current, true, quote) }, t(quote ? 'wsReviseSelection' : 'wsRevise'))) : null,
+        menu ? h('div', { style: { position: 'absolute', left: menu.left, top: menu.top, zIndex: 30 } },
+          h(Menu, { items: menuItems, onClose: () => setMenu(null), align: 'left' })) : null);
+    }
+
+    function PreviewBody({ t, files, sessionId, path, onGone, env, onQuote }) {
+      const [zoom, setZoom] = useState(false);
+      const textArea = useRef(null);
       const kind = previewKind(path);
+      useEffect(() => {
+        if (typeof document === 'undefined' || !document.addEventListener || (kind !== 'markdown' && kind !== 'text')) return;
+        const changed = () => {
+          const s = document.getSelection?.();
+          const node = textArea.current;
+          onQuote(node && s && !s.isCollapsed && node.contains(s.anchorNode) && node.contains(s.focusNode) ? s.toString().trim() : '');
+        };
+        document.addEventListener('selectionchange', changed);
+        return () => document.removeEventListener('selectionchange', changed);
+      }, [kind, onQuote]);
       const [body, setBody] = useState(null);
       useEffect(() => {
         if (!kind) return;
@@ -5935,9 +6122,11 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       if (status) return h('div', { role: 'status', style: { padding: 16, color: C.muted, fontSize: SMALL } }, t(status),
         status !== 'loading' && status !== 'deliveredGone' && env.canPreview?.() ? h('div', { style: { marginTop: 8 } }, h('button', { type: 'button', className: 'dshb-link', onClick: () => env.previewFile({ sessionId, path }) }, t('previewInSession'))) : null);
       if (kind === 'html') return h('iframe', { title: baseName(path), sandbox: '', referrerPolicy: 'no-referrer', srcDoc: body.html, style: { flex: 1, minHeight: 0, width: '100%', border: 0, background: '#fff' } });
-      return h('div', { className: 'dshb-scroll', style: { flex: 1 } },
-        body.url ? h('img', { src: body.url, alt: baseName(path), onError: () => setBody({ status: 'previewFailed' }), style: { maxWidth: '100%', display: 'block', margin: '12px auto' } })
-          : kind === 'markdown' ? h('div', { className: 'dshb-rich dshb-mdf', style: { padding: 16 } }, body.markdown)
+      return h('div', { ref: textArea, className: 'dshb-scroll', style: { flex: 1 } },
+        body.url ? h('button', { type: 'button', title: t(zoom ? 'wsFit' : 'wsActual'), 'aria-pressed': zoom, 'data-dsh-bots-result-zoom': true,
+          className: 'dshb-result-image', onClick: () => setZoom((x) => !x) },
+          h('img', { src: body.url, alt: baseName(path), onError: () => setBody({ status: 'previewFailed' }), style: { maxWidth: zoom ? 'none' : '100%', display: 'block', margin: 'auto' } }))
+          : kind === 'markdown' ? h('div', { className: 'dshb-rich dshb-mdf', style: { padding: '16px 22px' } }, body.markdown)
             : h('pre', { className: 'dshb-preview-text' }, body.text));
     }
 
@@ -10857,7 +11046,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       }, [s.nav.tick]);
       const current = bots.find((b) => b.id === selected) ?? bots.find((b) => b.id === primaryId) ?? bots[0] ?? null;
       const shownView = view ?? (s.state && bots.length <= 1 && !bots.some((b) => b.team) ? 'hero' : 'bot');
-      useEffect(() => setPreview(null), [shownView, current?.id, tab, ticketId]);
+      useEffect(() => setPreview(null), [shownView, current?.id, tab, ticketId, needId]);
       /** Start hiring: straight away on an empty roster or from the details, else confirm. */
       const startHire = (team, fromDetail = false) => {
         setDetail(null);
@@ -10877,7 +11066,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const workspaceFiles = env.workspaceFiles?.();
       const env2 = {
         ...env,
-        previewHere: workspaceFiles ? (f, onGone) => setPreview({ f, path: f.path, onGone }) : null,
+        setWorkspace: workspaceFiles ? setPreview : null,
+        notify: showToast,
         openBot: (bot) =>
           Promise.resolve(env.openBot(bot)).then((ok) => {
             if (ok === false) showToast(t('openFailed'), 'error');
@@ -10992,7 +11182,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             : null,
           h('div', { className: 'dshb-preview-layout' },
             h('div', { className: 'dshb-preview-main' }, main),
-            preview && workspaceFiles ? h(FilePreview, { key: `${preview.f.sessionId}:${preview.f.seq}:${preview.f.index}`, t, files: workspaceFiles, preview, onSelect: (path) => setPreview({ ...preview, path }), onClose: () => setPreview(null), env }) : null,
+            preview && workspaceFiles ? h(FilePreview, { key: JSON.stringify([preview.target, preview.f.sessionId, preview.path, preview.f.seq, preview.f.index]), t, files: workspaceFiles, preview, onSelect: setPreview, onClose: () => setPreview(null), env: env2 }) : null,
           ),
         ),
         creating
@@ -11444,6 +11634,29 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         filePickerEmpty: 'No file matches',
         filePickerMore: 'More files match: type more of the name',
         filePickerFailed: 'The files could not be listed',
+        wsUpdated: 'New delivery available. Load the latest file',
+        wsTitle: 'Outputs',
+        wsBusy: 'Wait for your message to send, then try again.',
+        wsCount: '{n} files in this conversation',
+        wsSearch: 'Find a file or description',
+        wsNoMatch: 'No matching files',
+        wsEmpty: 'Files shared by bots will appear here.',
+        wsAttach: 'Reference',
+        wsRevise: 'Ask for changes',
+        wsReviseSelection: 'Revise selection',
+        wsTarget_chat: 'Chat draft',
+        wsTarget_thread: 'Thread draft',
+        wsTarget_ticket: 'Task draft',
+        wsTarget_need: 'Request draft',
+        wsPrompt: 'Please revise the attached file. Here are my changes\n',
+        wsExcerpt: 'Please revise this passage from the attached file\n\n{text}\n\nChanges: ',
+        wsDraftHint: 'Add to the draft without sending',
+        wsAdded: 'Added to draft. Review before sending.',
+        wsCopy: 'Copy path',
+        wsCopyFailed: 'Could not copy. Select the path to copy it.',
+        wsUnavailable: 'Cannot safely reference this file in the current draft.',
+        wsFit: 'Fit image to width',
+        wsActual: 'Actual size',
         previewFolderLabel: 'Workspace files',
         previewFolderUp: 'Go up one folder',
         previewFolderEmpty: 'No files or folders to show',
@@ -12760,6 +12973,29 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         filePickerEmpty: '没有匹配的文件',
         filePickerMore: '还有更多匹配的文件，多输入几个字缩小范围',
         filePickerFailed: '读取文件列表失败',
+        wsUpdated: 'Bot 已重新交付，查看最新内容',
+        wsTitle: '成果',
+        wsBusy: '消息还在发送中，请稍后再试。',
+        wsCount: '当前记录中有 {n} 个文件',
+        wsSearch: '搜索文件名、路径或说明',
+        wsNoMatch: '没有匹配的文件',
+        wsEmpty: 'Bot 交付的文件会显示在这里。',
+        wsAttach: '引用文件',
+        wsRevise: '让 Bot 修改',
+        wsReviseSelection: '修改选段',
+        wsTarget_chat: '对话草稿',
+        wsTarget_thread: '讨论串草稿',
+        wsTarget_ticket: '任务草稿',
+        wsTarget_need: '需求草稿',
+        wsPrompt: '请修改引用的文件，我的要求是\n',
+        wsExcerpt: '请修改引用文件中的这段内容\n\n{text}\n\n修改要求：',
+        wsDraftHint: '仅添加到草稿，不会自动发送',
+        wsAdded: '已加入草稿，确认后再发送。',
+        wsCopy: '复制路径',
+        wsCopyFailed: '复制失败，请手动选择路径。',
+        wsUnavailable: '无法在当前草稿中定位这个文件。',
+        wsFit: '适应宽度',
+        wsActual: '原始大小',
         previewFolderLabel: '工作目录',
         previewFolderUp: '返回上级目录',
         previewFolderEmpty: '没有可显示的文件或文件夹',
@@ -14879,6 +15115,10 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         }));
         const env = {
           workspaceFiles: () => workspaceFiles,
+          sessionDir: (id) => {
+            try { return str(service('sessions')?.list?.getSnapshot?.()?.byId?.[id]?.cwd); }
+            catch { return ''; }
+          },
           // Asked at use: the workspace service may come up after this client does.
           canPickDirectory: () => directoryPicker() !== null,
           pickDirectory: () => (directoryPicker() ?? (() => null))(),

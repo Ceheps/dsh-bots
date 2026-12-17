@@ -158,6 +158,13 @@ widths. The Harness sidebar stays as you left it.
   the rest show in the main chat, marked **Not sent to a topic**. A reply to Feishu / Lark brings the files themselves
   (pictures as images, other files as attachments; see [Feishu / Lark](#feishu--lark)); other chat apps get only the
   words, and the cards show in the Bots panel.
+- **Review and revise in Outputs.** Open **Outputs** below the chat composer or in the header of a thread, task
+  or request history. The list shows files in the loaded history, latest delivery first, once per source session
+  and path. With more than five files you can search paths and descriptions. Click an image to toggle actual size.
+  Right-click a file or use **…** to copy its path, reference it or ask for changes. Select text in a Markdown or
+  plain-text preview and choose **Revise selection** to append it to the original draft with a file reference.
+  Review and send when ready. A new delivery of the same path in the same session offers to reload the file.
+  Use Refresh for edits made on disk. A relative path with an unknown source folder cannot cross sessions.
 - **Reply to any message.** Hover over a message and click **Reply**: it is quoted above the box (**×** or Esc drops
   it), and what you send answers it. The bot answers in a conversation of its own, **forked from its conversation at
   that message**: it sees that message and everything before it, and nothing the main chat said after it. So when

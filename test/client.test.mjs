@@ -2519,9 +2519,9 @@ test('channels: messages from and to a chat app are marked in the thread and the
 
 // --- usage, memory, topics, settings, model sources ------------------------------------------
 
-async function openView(attr) {
+async function openView(attr, services = {}) {
   const { exports, hooks } = await loadClient();
-  const { ctx, seen } = fakeContext();
+  const { ctx, seen } = fakeContext({ services });
   exports.apply(ctx);
   const posts = mockFetch();
   const panel = seen.slots.find((s) => s.options.name === 'main').component;
@@ -5383,3 +5383,184 @@ test('preview folder stays hidden on a host that can read files but cannot list 
   assert.deepEqual(attrs(v.pane(), 'data-dsh-bots-preview-folder-toggle'), []);
   assert.ok(v.reads.some(([id]) => id === v.sessionId));
 });
+
+/** Outputs and drafts are local to one conversation; the underlying files keep their source. */
+const resultFile = (sessionId, path, seq = 1) => ({ sessionId, path, seq, index: 0, name: path.split('/').pop() });
+const resultServices = (reads = []) => ({
+  remote: { workspaceFiles: {
+    readBytes: async (sessionId, path) => {
+      reads.push([sessionId, path]);
+      return { ok: true, value: { data: new TextEncoder().encode('Document ' + reads.length), eof: true } };
+    },
+  } },
+});
+
+test('outputs group repeated deliveries by source and path, filter without reading files, then refresh on demand', async () => {
+  const reads = [];
+  const path = '/work/proposal.md';
+  const files = [resultFile('first', path), resultFile('second', path), resultFile('first', path, 3),
+    ...Array.from({ length: 5 }, (_, i) => resultFile('first', '/work/extra' + i + '.txt', 4 + i))];
+  const v = await threadsChat({
+    items: files.map((file, i) => ({ ...mainItems()[2], id: 'report' + i, delivered: [file] })),
+    services: resultServices(reads),
+  });
+  click(v.tree, 'data-dsh-bots-workspace', 'chat');
+  await v.rerender();
+  assert.deepEqual(attrs(v.tree, 'data-dsh-bots-result'), [...files.slice(3).reverse().map((f) => f.path), path, path]);
+  findAll(v.tree, (n) => n.type === 'input' && n.props.type === 'search' && n.props.placeholder?.includes('description'))[0].props.onChange({ target: { value: 'PROPOSAL' } });
+  await v.rerender();
+  assert.deepEqual(attrs(v.tree, 'data-dsh-bots-result'), [path, path]);
+  assert.equal(reads.length, 0);
+  findAll(v.tree, (n) => n.props['data-dsh-bots-result'] === path)[1].props.onClick();
+  await v.rerender();
+  assert.deepEqual(reads, [['second', path]]);
+  click(v.tree, 'data-dsh-bots-result-refresh');
+  await v.rerender();
+  assert.deepEqual(reads[1], ['second', path]);
+  click(v.tree, 'data-dsh-bots-results-back');
+  await v.rerender();
+  assert.equal(attrs(v.tree, 'data-dsh-bots-result').length, 7);
+});
+
+test('outputs: revising a relayed file appends to the draft and never sends; references deduplicate', async () => {
+  const f = resultFile('ticket-delegate', '/project/设计稿.md');
+  const v = await threadsChat({ items: [{ ...mainItems()[2], delivered: [f] }], services: resultServices() });
+  const input = () => findAll(v.tree, (n) => n.props['data-dsh-bots-composer'])[0].props;
+  input().onChange({ target: { value: 'Draft first' } });
+  click(v.tree, 'data-dsh-bots-delivered-preview', f.name);
+  await v.rerender();
+  click(v.tree, 'data-dsh-bots-result-attach');
+  await v.rerender();
+  assert.equal(input().value, 'Draft first');
+  click(v.tree, 'data-dsh-bots-result-revise');
+  await v.rerender();
+  assert.match(input().value, /^Draft first\n\nPlease revise/);
+  assert.deepEqual(attrs(v.tree, 'data-dsh-bots-file-ref'), [f.path]);
+  assert.equal(v.posts.filter((p) => p.path.endsWith('/send')).length, 0);
+  click(v.tree, 'data-dsh-bots-send');
+  await v.rerender();
+  const sent = v.posts.filter((p) => p.path.endsWith('/send'));
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].body.files, [f.path]);
+  assert.equal(sent[0].body.to, 'bot-a');
+});
+
+test('outputs in a thread add to that thread, not the home draft', async () => {
+  const f = resultFile('ticket-writer', '/desk/notes.txt');
+  const replies = beijingReplies();
+  replies[1].delivered = [f];
+  const v = await threadsChat({ replies: { pbeijing1: replies }, services: resultServices() });
+  click(v.tree, 'data-dsh-bots-thread-bar', 'pbeijing1');
+  await v.rerender();
+  click(v.tree, 'data-dsh-bots-workspace', 'thread');
+  await v.rerender();
+  click(v.tree, 'data-dsh-bots-result', f.path);
+  await v.rerender();
+  click(v.tree, 'data-dsh-bots-result-revise');
+  await v.rerender();
+  assert.deepEqual(attrs(pane(v.tree), 'data-dsh-bots-file-ref'), [f.path]);
+  assert.equal(findAll(v.tree, (n) => n.props['data-dsh-bots-composer'])[0].props.value, '');
+  click(v.tree, 'data-dsh-bots-thread-send', 'pbeijing1');
+  await v.rerender();
+  const sent = v.posts.find((p) => p.path.endsWith('/send'));
+  assert.equal(sent.body.replyTo, 'pbeijing1');
+  assert.deepEqual(sent.body.files, [f.path]);
+});
+
+test('workspace files can open before the first delivery and the menu references the correct path', async () => {
+  const services = resultServices();
+  const requests = [];
+  services.sessions = { list: { getSnapshot: () => ({ byId: { 'sess-a': { cwd: '/my project' } } }) } };
+  services.remote.workspaceFiles.list = async (sid, path) => {
+    requests.push([sid, path]);
+    return folderListing(path, [{ name: 'hero.png', type: 'file' }]);
+  };
+  const v = await threadsChat({ services });
+  click(v.tree, 'data-dsh-bots-workspace', 'chat');
+  await v.rerender();
+  click(v.tree, 'data-dsh-bots-preview-folder-toggle');
+  await v.rerender();
+  assert.deepEqual(requests, [['sess-a', '.']]);
+  findAll(v.tree, (n) => n.props['data-dsh-bots-preview-folder-entry'] === 'hero.png')[0].props.onContextMenu({ preventDefault() {} });
+  await v.rerender();
+  findAll(v.tree, (n) => n.props.role === 'menuitem' && collect(n).includes('Reference'))[0].props.onClick();
+  await v.rerender();
+  assert.deepEqual(attrs(v.tree, 'data-dsh-bots-file-ref'), ['/my project/hero.png']);
+  assert.equal(v.posts.filter((p) => p.path.endsWith('/send')).length, 0);
+});
+
+test('a relative path in another session without a known folder is never attached to the home draft', async () => {
+  const services = resultServices();
+  services.remote.workspaceFiles.list = async (sid, path) => folderListing(path, [{ name: 'other.txt', type: 'file' }]);
+  const v = await threadsChat({ items: [{ ...mainItems()[2], delivered: [resultFile('ticket-remote', '/other/paper.md')] }], services });
+  click(v.tree, 'data-dsh-bots-delivered-preview', 'paper.md');
+  await v.rerender();
+  click(v.tree, 'data-dsh-bots-preview-folder-toggle');
+  await v.rerender();
+  click(v.tree, 'data-dsh-bots-preview-folder-entry', 'other.txt');
+  await v.rerender();
+  click(v.tree, 'data-dsh-bots-result-attach');
+  await v.rerender();
+  assert.deepEqual(attrs(v.tree, 'data-dsh-bots-file-ref'), []);
+  assert.match(collect(v.tree).join(' '), /Cannot safely reference/);
+});
+
+test('outputs: a new delivery signals an update without changing the current preview or draft', async () => {
+  const f = resultFile('ticket-writer', '/project/brief.txt');
+  const reads = [];
+  const oldInterval = globalThis.setInterval;
+  let poll;
+  globalThis.setInterval = (fn, ms, ...args) => {
+    if (ms === 3000) poll = fn;
+    return oldInterval(fn, ms, ...args);
+  };
+  try {
+    const v = await threadsChat({ items: [{ ...mainItems()[2], delivered: [f] }], services: resultServices(reads) });
+    click(v.tree, 'data-dsh-bots-delivered-preview', f.name);
+    await v.rerender();
+    const input = () => findAll(v.tree, (n) => n.props['data-dsh-bots-composer'])[0].props;
+    input().onChange({ target: { value: 'Do not replace me' } });
+    v.host.items = [...v.host.items, { ...mainItems()[2], id: 'new', delivered: [{ ...f, seq: 2 }] }];
+    poll();
+    await v.rerender();
+    assert.equal(reads.length, 1);
+    assert.match(collect(v.tree).join(' '), /Document 1/);
+    click(v.tree, 'data-dsh-bots-result-update');
+    await v.rerender();
+    assert.match(collect(v.tree).join(' '), /Document 2/);
+    assert.equal(input().value, 'Do not replace me');
+    assert.deepEqual(attrs(v.tree, 'data-dsh-bots-result-update'), []);
+  } finally { globalThis.setInterval = oldInterval; }
+});
+
+for (const scope of ['ticket', 'need']) {
+  test('outputs: a file on a ' + scope + ' report stays in that composer', async () => {
+    const task = scope === 'ticket';
+    const report = task ? TICKET_DETAIL.tquestion.reports[0] : NEED_HISTORY.nwaiting1.at(-1);
+    const file = resultFile('ticket-tquestion', '/design/palette.md');
+    const before = report.files;
+    report.files = [file];
+    try {
+      const v = await openView(task ? 'data-dsh-bots-tasks-entry' : 'data-dsh-bots-needs-entry', resultServices());
+      click(v.tree, task ? 'data-dsh-bots-task' : 'data-dsh-bots-need', task ? 'tquestion' : 'nwaiting1');
+      await v.rerender();
+      if (!task) {
+        click(v.tree, 'data-dsh-bots-need-history-toggle', 'nwaiting1');
+        await v.rerender();
+      }
+      click(v.tree, 'data-dsh-bots-workspace', scope);
+      await v.rerender();
+      click(v.tree, 'data-dsh-bots-result', file.path);
+      await v.rerender();
+      click(v.tree, 'data-dsh-bots-result-revise');
+      await v.rerender();
+      const composer = findAll(v.tree, (n) => n.props['data-dsh-bots-' + scope + '-composer'])[0];
+      assert.match(composer.props.value, /Please revise/);
+      assert.deepEqual(attrs(v.tree, 'data-dsh-bots-file-ref'), [file.path]);
+      assert.ok(!v.posts.some((p) => p.path.endsWith('/message')));
+    } finally {
+      if (before === undefined) delete report.files;
+      else report.files = before;
+    }
+  });
+}

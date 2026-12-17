@@ -1473,6 +1473,11 @@ Delivered = { path /* full */, name /* its file name */, description?, sessionId
   `progress` report leaves them for the next one), kept on the report (`files`) and on the messages that show it: the
   reply where the task came from (a Feishu chat gets the files themselves), or the `dm` to its requester. A requester passing a report on carries its files with
   its words (they are not shown on their own); a parent task carries a sub-task's on with its own next report.
+- **Outputs.** The client indexes the deliveries of the loaded chat, thread, ticket reports or request history
+  by the pair of source Session and path. A newer presentation sequence for the same pair offers a reload.
+  Referencing or revising stages a file in that view's composer. Only sending uses the existing message route.
+  A browsed relative path from another Session must be resolved against that Session's known folder first.
+  The client neither writes the source file nor sends selected text automatically.
 - **Opening.** Clicking a card opens a Bots pane beside the current chat or task (below it in a narrow panel), without
   changing sessions. `remote.workspaceFiles.readBytes` reads the recorded path in the **producing** session, even for
   a forwarded card. **Workspace files** uses `remote.workspaceFiles.list` from `.` in that same session: for project
