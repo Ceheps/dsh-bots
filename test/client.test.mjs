@@ -5419,6 +5419,11 @@ test('outputs group repeated deliveries by source and path, filter without readi
   assert.deepEqual(reads[1], ['second', path]);
   click(v.tree, 'data-dsh-bots-results-back');
   await v.rerender();
+  assert.deepEqual(attrs(v.tree, 'data-dsh-bots-result'), [path, path], 'Back keeps the search');
+  const search = findAll(v.tree, (n) => n.type === 'input' && n.props.type === 'search' && n.props.placeholder?.includes('description'))[0];
+  assert.equal(search.props.value, 'PROPOSAL');
+  search.props.onChange({ target: { value: '' } });
+  await v.rerender();
   assert.equal(attrs(v.tree, 'data-dsh-bots-result').length, 7);
 });
 
@@ -5564,3 +5569,26 @@ for (const scope of ['ticket', 'need']) {
     }
   });
 }
+
+test('outputs: show a compact source folder but read and reference the full original path', async () => {
+  const reads = [];
+  const services = resultServices(reads);
+  const cwd = '/long/home/path/launch';
+  const f = resultFile('ticket-writer', cwd + '/reports/brief.md');
+  const other = resultFile('ticket-review', 'C:\\work\\review\\brief.md');
+  services.sessions = { list: { getSnapshot: () => ({ byId: {
+    'ticket-writer': { cwd }, 'ticket-review': { cwd: 'C:\\work\\review' },
+  } }) } };
+  const v = await threadsChat({ items: [{ ...mainItems()[2], delivered: [f, other] }], services });
+  click(v.tree, 'data-dsh-bots-workspace', 'chat');
+  await v.rerender();
+  const rows = findAll(v.tree, (n) => n.props['data-dsh-bots-result']);
+  assert.deepEqual(rows.map((n) => collect(n).join(' ')), ['brief.md launch / reports', 'brief.md review']);
+  assert.equal(rows[0].props.title, f.path);
+  click(v.tree, 'data-dsh-bots-result', f.path);
+  await v.rerender();
+  click(v.tree, 'data-dsh-bots-result-attach');
+  await v.rerender();
+  assert.deepEqual(reads, [[f.sessionId, f.path]]);
+  assert.deepEqual(attrs(v.tree, 'data-dsh-bots-file-ref'), [f.path]);
+});

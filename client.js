@@ -916,7 +916,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
 .dshb-preview .dshb-mdf h3{font-size:1.4em;letter-spacing:-.02em;margin:6px 0 14px}
 .dshb-preview .dshb-mdf h4{font-size:1.1em;margin:20px 0 7px}
 .dshb-preview .dshb-mdf p{margin:0 0 12px}
-.dshb-preview-text{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:16px;font:inherit;line-height:1.65}
+.dshb-preview-text{user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:16px;font:inherit;line-height:1.65}
 @container dshb-content (max-width: ${paneSizes.preview.compact}px){.dshb-preview-layout{flex-direction:column}.dshb-preview{flex-basis:44%;border-left:none;border-top:1px solid ${C.border}}}
 .dshb-dfiles{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
 .dshb-dfile{position:relative;display:flex;align-items:center;gap:10px;width:min(360px,100%);min-width:0;padding:10px 10px 10px 14px;border-radius:12px;border:1px solid ${C.border};background:${C.base};color:${C.primary};box-sizing:border-box}
@@ -5460,7 +5460,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
     /** The files a bot handed over with a message (Bots 0.22). */
     const deliveredOf = (m) => (Array.isArray(m?.delivered) ? m.delivered.filter((f) => f && typeof f.path === 'string') : []);
     /** The last part of a path: the file's own name. */
-    const baseName = (path) => str(path).split('/').pop() || str(path);
+    const baseName = (path) => str(path).split(/[\\/]/).pop() || str(path);
     /**
      * The address Harness's right sidebar opens a file of a conversation by (as its chat does, see
      * `fileAddressFor` in dsh-util-workspace-path): a file inside the conversation's folder by its path there.
@@ -5984,21 +5984,33 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       };
     }
 
-    function OutputList({ t, list, select, menu }) {
-      const [query, setQuery] = useState('');
-      const shown = list.filter((f) => [f.path, f.description].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+    // A compact, display-only folder label. Keep the original path for reads and references.
+    function outputFolder(path, root) {
+      const folder = path.replace(/\\/g, '/').split('/').slice(0, -1).join('/');
+      const base = str(root).replace(/\\/g, '/').replace(/\/+$/, '');
+      const parts = (base && (folder === base || folder.startsWith(base + '/'))
+        ? base.split('/').pop() + folder.slice(base.length)
+        : folder || base).split('/').filter(Boolean);
+      return (parts.length > 2 ? '… / ' : '') + parts.slice(-2).join(' / ');
+    }
+
+    function OutputList({ t, list, select, menu, sessionDir, initialQuery }) {
+      const [query, setQuery] = useState(initialQuery);
+      const needle = query.trim().toLowerCase();
+      const shown = list.filter((f) => [f.path, f.description].join(' ').toLowerCase().includes(needle));
       return h('div', { className: 'dshb-scroll dshb-results-list' },
         list.length > 5 || query ? h('input', { className: 'dshb-input', type: 'search', placeholder: t('wsSearch'), 'aria-label': t('wsSearch'), value: query, onChange: (e) => setQuery(e.target.value) }) : null,
         !shown.length ? h('div', { className: 'dshb-results-empty' }, Icon.layers(28), query ? t('wsNoMatch') : t('wsEmpty')) : null,
         shown.map((f) => {
           const kind = previewKind(f.path);
-          return h('div', { key: JSON.stringify([f.sessionId, f.path]), className: 'dshb-result-row', onContextMenu: (e) => menu(e, f) },
-            h('button', { type: 'button', className: 'dshb-result-file', title: f.path, onClick: () => select(f), 'data-dsh-bots-result': f.path },
+          const folder = outputFolder(f.path, sessionDir?.(f.sessionId));
+          return h('div', { key: JSON.stringify([f.sessionId, f.path]), className: 'dshb-result-row', onContextMenu: (e) => menu(e, f, query) },
+            h('button', { type: 'button', className: 'dshb-result-file', title: f.path, onClick: () => select(f, query), 'data-dsh-bots-result': f.path },
               h('span', { className: 'dshb-result-icon', 'data-kind': kind.split('/')[0] }, kind.startsWith('image/') ? Icon.image(18) : Icon.file(18)),
               h('span', { style: { minWidth: 0 } },
                 h('b', { className: 'dshb-dfile-name' }, baseName(f.path)),
-                h('span', { className: 'dshb-preview-path' }, f.missing ? t('deliveredGone') : f.description || f.path))),
-            h('button', { type: 'button', className: 'dshb-dfile-act', 'aria-label': t('more') + ' · ' + baseName(f.path), onClick: (e) => menu(e, f) }, Icon.dots(16)));
+                h('span', { className: 'dshb-preview-path' }, f.missing ? t('deliveredGone') : f.description || folder || f.path))),
+            h('button', { type: 'button', className: 'dshb-dfile-act', 'aria-label': t('more') + ' · ' + baseName(f.path), onClick: (e) => menu(e, f, query) }, Icon.dots(16)));
         }));
     }
 
@@ -6024,26 +6036,26 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         const prompt = selection ? t('wsExcerpt', { text: selection }) : revise ? t('wsPrompt') : '';
         if (composer.current(ref, prompt)) env.notify(t('wsAdded'));
       };
-      const openMenu = (e, entry) => {
+      const openMenu = (e, entry, query = preview.query) => {
         e.preventDefault();
         const rect = e.currentTarget?.getBoundingClientRect?.();
         const x = e.clientX || rect?.right || 0, y = e.clientY || rect?.bottom || 0;
         const host = e.currentTarget?.closest?.('.dshb-preview')?.getBoundingClientRect?.();
-        setMenu({ entry, left: Math.max(4, Math.min(x - (host?.left ?? 0), (host?.width ?? 240) - 214)),
+        setMenu({ entry, query, left: Math.max(4, Math.min(x - (host?.left ?? 0), (host?.width ?? 240) - 214)),
           top: Math.max(4, Math.min(y - (host?.top ?? 0), (host?.height ?? 240) - 176)) });
       };
       const copy = async (value) => {
         try { await navigator.clipboard.writeText(value); env.notify(t('copied')); }
         catch { env.notify(t('wsCopyFailed'), 'error'); }
       };
-      const select = (entry) => onSelect({ ...preview, f: entry, path: entry.path, onGone: undefined });
+      const select = (entry, query = preview.query) => onSelect({ ...preview, f: entry, path: entry.path, query, onGone: undefined });
       const refresh = () => {
         if (updated) select(latest);
         else { setRevision((n) => n + 1); setQuote(''); }
       };
       const current = path === f.path ? f : { sessionId, path };
       const menuItems = menu && [
-        { id: 'preview', label: t('previewHere'), icon: Icon.eye(), run: () => select(menu.entry) },
+        { id: 'preview', label: t('previewHere'), icon: Icon.eye(), run: () => select(menu.entry, menu.query) },
         { id: 'copy', label: t('wsCopy'), icon: Icon.file(), run: () => copy(refPath(menu.entry) || menu.entry.path) },
         ...(composer ? [
           { id: 'attach', label: t('wsAttach'), icon: Icon.plus(), disabled: !refPath(menu.entry), run: () => add(menu.entry, false) },
@@ -6057,7 +6069,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             onClick: () => onSelect({ ...preview, path: '', onGone: undefined }) }, Icon.back(16)) : Icon.layers(18),
           h('div', { style: { flex: 1, minWidth: 0 } },
             h('div', { className: 'dshb-dfile-name', style: { color: C.primary } }, file),
-            h('div', { className: 'dshb-preview-path', title: path || root }, path || t('wsCount', { n: list.length }))),
+            h('div', { className: 'dshb-preview-path', title: path || root }, path ? outputFolder(path, root) || path : t('wsCount', { n: list.length }))),
           path ? h('button', { type: 'button', className: 'dshb-dfile-act', title: t('refresh'), 'aria-label': t('refresh'), 'data-dsh-bots-result-refresh': true,
             onClick: refresh }, Icon.refresh()) : null,
           path ? h('button', { type: 'button', className: 'dshb-dfile-act', 'aria-label': t('more'), onClick: (e) => openMenu(e, current) }, Icon.dots()) : null,
@@ -6066,7 +6078,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         updated ? h('button', { type: 'button', className: 'dshb-results-toggle', style: { margin: '6px 12px' }, onClick: refresh,
           'data-dsh-bots-result-update': true }, Icon.refresh(13), t('wsUpdated')) : null,
         path ? h(PreviewBody, { key: revision, t, files, sessionId, path, onGone: path === f.path ? preview.onGone : null, env, onQuote: setQuote })
-          : h(OutputList, { t, list, select, menu: openMenu }),
+          : h(OutputList, { t, list, select, menu: openMenu, sessionDir: env.sessionDir, initialQuery: preview.query ?? '' }),
         path && composer ? h('div', { className: 'dshb-result-actions' },
           h('span', { className: 'dshb-preview-path', title: t('wsDraftHint') }, t(`wsTarget_${target}`)),
           h(Btn, { size: 'sm', icon: Icon.plus(13), title: t('wsDraftHint'), 'data-dsh-bots-result-attach': true, onClick: () => add(current, false) }, t('wsAttach')),
