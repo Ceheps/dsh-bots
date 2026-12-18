@@ -734,7 +734,6 @@ select.dshb-input{padding-right:6px}
 .dshb-detail-header{padding:18px 24px 0;min-width:0;container:dshb-heading / inline-size}
 .dshb-detail-heading,.dshb-detail-actions{display:flex;align-items:center;gap:14px}
 .dshb-detail-actions{margin-left:auto;position:relative;gap:6px;justify-content:flex-end;flex-wrap:wrap}
-.dshb-detail-actions .dshb-results-toggle{height:30px;box-sizing:border-box;padding-inline:11px}
 .dshb-detail-header>nav{overflow-x:auto;scrollbar-width:thin}
 .dshb-detail-header .dshb-tab{white-space:nowrap;flex:none}
 @container dshb-heading (max-width:670px){
@@ -909,10 +908,9 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
 .dshb-preview>.dshb-resizer{border-left:1px solid ${C.border}}
 .dshb-preview-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid ${C.border1};color:${C.muted}}
 .dshb-preview-path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:${TINY};color:${C.muted}}
-.dshb-results-toggle{display:inline-flex;align-items:center;gap:5px;background:${tint(C.label, 8)};color:${C.label};border:none;border-radius:7px;font:inherit;font-size:${SMALL};font-weight:600;cursor:pointer;padding:4px 8px;white-space:nowrap}
-.dshb-results-toggle:hover{background:${tint(C.label, 15)}}
-.dshb-results-toggle[aria-expanded=true]{background:${C.label};color:${C.onLabel}}
-.dshb-results-toggle b{font-size:11px;font-variant-numeric:tabular-nums}
+.dshb-results-update{display:inline-flex;align-items:center;gap:5px;background:${tint(C.label, 8)};color:${C.label};border:none;border-radius:7px;font:inherit;font-size:${SMALL};font-weight:600;cursor:pointer;padding:4px 8px;white-space:nowrap}
+.dshb-results-update:hover{background:${tint(C.label, 15)}}
+.dshb-btn[data-dsh-bots-workspace] b{font-size:11px;font-variant-numeric:tabular-nums}
 .dshb-results-list{flex:1;padding:10px}
 .dshb-results-list>.dshb-input{width:100%;margin-bottom:8px}
 .dshb-results-empty{display:flex;flex-direction:column;align-items:center;gap:12px;color:${C.muted};font-size:${SMALL};text-align:center;padding:32px 18px}
@@ -6213,8 +6211,11 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           const count = list.length + pages.length;
           if (!set || (!count && !store.state?.localArtifacts && !(sessionId && env.workspaceFiles()?.list))) return null;
           const expanded = env.workspaceOwner === owner;
-          return h('button', { type: 'button', className: 'dshb-results-toggle', 'data-dsh-bots-workspace': target, title: t('wsTitle'),
-            'aria-expanded': expanded, onClick: () => expanded ? set(null) : open() }, Icon.layers(14), t('wsTitle'), count ? h('b', null, count) : null);
+          return h(Btn, {
+            kind: expanded ? 'primary' : 'default', size: target === 'chat' ? undefined : 'sm', icon: Icon.layers(14),
+            'data-dsh-bots-workspace': target, title: t('wsTitle'), 'aria-expanded': expanded,
+            onClick: () => expanded ? set(null) : open(),
+          }, t('wsTitle'), count ? h('b', null, count) : null);
         },
       };
     }
@@ -6312,7 +6313,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           path ? h('button', { type: 'button', className: 'dshb-dfile-act', 'aria-label': t('more'), onClick: (e) => openMenu(e, current) }, Icon.dots()) : null,
           h('button', { type: 'button', className: 'dshb-dfile-act', title: t('close'), 'aria-label': t('close'), 'data-dsh-bots-preview-close': true, onClick: onClose }, Icon.close(16))),
         typeof files?.list === 'function' && sessionId ? h(PreviewFolder, { key: sessionId, t, files, sessionId, menu: openMenu, root, onSelect: (next) => select({ sessionId, path: next }) }) : null,
-        updated ? h('button', { type: 'button', className: 'dshb-results-toggle', style: { margin: '6px 12px' }, onClick: refresh,
+        updated ? h('button', { type: 'button', className: 'dshb-results-update', style: { margin: '6px 12px' }, onClick: refresh,
           'data-dsh-bots-result-update': true }, Icon.refresh(13), t('wsUpdated')) : null,
         !path && composer && store.state?.localArtifacts ? h('div', { style: { padding: '10px 14px 0', display: 'flex', gap: 8, flexWrap: 'wrap' } },
           h(Btn, { icon: Icon.play(), 'data-dsh-bots-local-example': true, title: t('oaExample'),
