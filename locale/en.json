@@ -27,6 +27,8 @@
   "oaVersions": "Versions",
   "oaLive": "Live",
   "oaHistoryError": "Version history unavailable. Check sign-in, access and allowed origins.",
+  "oaTry": "Try example",
+  "oaExample": "Weekend trip budget",
   "oaLocal": "Local artifact",
   "oaLocalNew": "Create interactive artifact",
   "oaLocalCreate": "Create an interactive artifact on this computer. Keep it local and return its card here.\n",

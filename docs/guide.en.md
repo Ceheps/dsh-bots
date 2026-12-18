@@ -197,6 +197,8 @@ widths. The Harness sidebar stays as you left it.
 
 ### Local interactive artifacts
 
+On Desktop or local Web, open a bot chat and choose **Outputs → Try example** to adjust a trip budget without sending a message or calling a model.
+
 Choose **Outputs → Create interactive artifact** under the composer, describe what you want and send.
 You can also ask a bot directly. Open the card beside chat, use the clock to inspect earlier versions or
 choose **Ask for changes** to reference the current artifact in the draft. A routing dispatcher delegates

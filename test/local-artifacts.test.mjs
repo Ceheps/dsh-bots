@@ -29,6 +29,9 @@ test('local artifacts: real native service shares startup, checks versions, clos
   const options = { dir, getOrigin, start(opts) { starts++; return start(opts); } };
   let svc = createLocalArtifacts(options);
   try {
+    const [a, b] = await Promise.all([svc.example(), svc.example()]);
+    assert.equal(a.id, b.id);
+    assert.match((await svc.run({ action: 'read', id: a.id })).text, /周末旅行预算/);
     const args = { action: 'create', html: '<b>First</b>', title: 'Weekend' };
     const [one, two] = await Promise.all([svc.run(args), svc.run(args)]);
     assert.notEqual(one.id, two.id);
@@ -45,6 +48,7 @@ test('local artifacts: real native service shares startup, checks versions, clos
     assert.equal(me.workspaces[0].role, 'viewer');
     await svc.close();
     svc = createLocalArtifacts(options);
+    assert.equal((await svc.example()).id, a.id);
     const read = await svc.run({ action: 'read', id });
     assert.equal(read.version, 2);
     assert.match(read.text, /<b>Revised/);
@@ -55,4 +59,18 @@ test('local artifacts: real native service shares startup, checks versions, clos
     await svc.close();
     rmSync(dir, { recursive: true });
   }
+});
+
+test('viewer grants: require the owner and the exact Host, stripping Origin only on Desktop', async () => {
+  const { viewerAllowed } = await import('../lib/local-artifacts.mjs');
+  const server = { getOrigin };
+  const owner = { principal: { kind: 'owner' } };
+  const host = '127.0.0.1:48719';
+  assert.equal(viewerAllowed(server, true, { host }, owner), true);
+  assert.equal(viewerAllowed(server, true, { host }, undefined), false);
+  assert.equal(viewerAllowed(server, true, { host }, { principal: { kind: 'guest' } }), false);
+  assert.equal(viewerAllowed(server, true, { host, origin: 'http://other.test' }, owner), false);
+  assert.equal(viewerAllowed(server, false, { host }, owner), false);
+  assert.equal(viewerAllowed(server, false, { host, origin: getOrigin() }, owner), true);
+  assert.equal(viewerAllowed(server, false, { host: 'other.test', origin: getOrigin() }, owner), false);
 });

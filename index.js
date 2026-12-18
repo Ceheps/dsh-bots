@@ -36,7 +36,7 @@ import { basename, isAbsolute, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 
-import { createLocalArtifacts, localOrigin, nativeAvailable } from './lib/local-artifacts.mjs';
+import { createLocalArtifacts, localOrigin, nativeAvailable, viewerAllowed } from './lib/local-artifacts.mjs';
 import { createStore, initialsOf, slugify, SKILL_RE, PALETTE, MAX_SKILLS, MAX_SKILLS_ON } from './lib/store.mjs';
 import { artifactOrigin, catalog as appCatalog, CATEGORIES, COMPUTER_USE, IMAGES_PLUGIN, mcpConfigFor } from './lib/apps.mjs';
 import { botsUsing, connectedApps, createAppStore, isChannelApp, MAX_CONNECTIONS, maskApp, unmaskApp } from './lib/app-store.mjs';
@@ -278,7 +278,8 @@ export function apply(ctx, config, deps = {}) {
   const clearTimer = deps.clearTimeout ?? clearTimeout;
   const store = createStore(dir);
   let webHost;
-  const local = deps.localArtifacts ?? createLocalArtifacts({ dir: join(homeDir(), 'bots'), getOrigin: () => localOrigin(webHost) });
+  const desktop = service(ctx, 'profileContext')?.name === 'desktop';
+  const local = deps.localArtifacts ?? createLocalArtifacts({ desktop, dir: join(homeDir(), 'bots'), getOrigin: () => localOrigin(webHost) });
   const canCreate = () => !!(deps.localArtifacts || (nativeAvailable && localOrigin(webHost)));
   ctx.effect(() => () => local.close(), 'bots: local artifacts');
   // The phone port (Bots 0.24, lib/mobile.mjs): the DSH Bots app reaches the routes below there. It listens only
@@ -7781,15 +7782,14 @@ export function apply(ctx, config, deps = {}) {
       const server = scope.webServer;
       const remove = server.register({
         kind: 'exact', path: `${R}/local-artifacts/view`,
-        handler: (req, res) => {
-          const origin = localOrigin(server);
-          if (!origin || req.headers.origin !== origin || req.headers.host !== new URL(origin).host) {
+        handler: (req, res, peer) => {
+          if (!viewerAllowed(server, desktop, req.headers, peer)) {
             res.statusCode = 403;
             res.end();
             return;
           }
           return postJson(req, res, async ({ id }) => {
-            try { return await local.view(id); }
+            try { return await (id === ':example' ? local.example() : local.view(id)); }
             catch { return { ok: false, reason: 'local-artifact-unavailable' }; }
           }, 1024);
         },
