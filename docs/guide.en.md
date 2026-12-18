@@ -252,7 +252,7 @@ up), and several messages (you ask, then add "include the UK in the Europe one",
   researches North American pricing"). Tasks for the same request count toward it, and what you add later joins it.
   When the dispatcher did not restate one, the title is your own words, and the page says so.
 - **Its column comes from its tasks**: **To do** (filed for later, nobody took it yet), **In progress** (with how many
-  tasks are done and the latest word), **Waiting for you** (a task asks you something or cannot go on, or the work did not get done)
+  tasks are done and the latest word), **Waiting for you** (a task asks you something, waits for you to allow a tool, or cannot go on, or the work did not get done)
   and **Done**. Dropped cards fold away below. A follow-up reopens the task, and the card is in progress again. The
   first three columns show the latest change on top; Done, the dropped cards (and **Archived**) show the card finished
   last on top, and its tasks archived or a new title after that do not move it. You
@@ -263,7 +263,7 @@ up), and several messages (you ask, then add "include the UK in the Europe one",
   for it count toward the card. Given to one teammate, it goes straight to that bot as a task, opened on the
   dispatcher's behalf: the card shows in the dispatcher's chat with the bot's answers under it, a reply to it goes to
   the task, and the dispatcher is told without being woken. **Add to To do** keeps it for later; **Start** on the
-  card's page (or a drag) hands it out then. Paste or drop screenshots into the card, or pick files of this computer
+  card's page (or a drag) hands it out then, to the bot you chose. Paste or drop screenshots into the card, or pick files of this computer
   (the project's folder first, the dispatcher's without one; files are named by path, not copied): they go out with it
   whenever it starts, to the dispatcher, who passes them on, or straight to the teammate. If a file is moved or
   deleted before a card in To do starts, the card stays there and says which; take it off on the card's page.

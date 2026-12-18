@@ -974,6 +974,34 @@ test('0.10.1: the Router puts no question cards to the person; the profile still
   env.dispose();
 });
 
+test('0.27.2: on Harness 0.3.0-rc.4 (tools.visible and tools.names, no definitions or view) the Router is still limited and the profile lists every tool', async () => {
+  const ALL = ['bash', 'write', 'edit', 'read', 'web_search', 'web_fetch', 'job_output', 'skill', 'ask_user_question', 'subagent'];
+  const env = boot({
+    pre: (h) => {
+      // As rc.4's ToolService: `visible` maps name → definition after limits, `names` keeps every inherited name.
+      const denied = () => new Set([...h.agentsById.values()].flatMap((a) => a.restricts.flatMap((f) => f.deny ?? [])));
+      delete h.ctx.tools.definitions;
+      h.ctx.tools.visible = () => new Map(ALL.filter((n) => !denied().has(n)).map((name) => [name, { name, description: `${name} does it. More.` }]));
+      h.ctx.tools.names = () => ({ restrictable: new Set(ALL), known: new Set(ALL) });
+    },
+  });
+  const { h, api } = env;
+  api.store.save({ name: 'Forge' });
+  const sid = await api.userSend(api.store.find('atlas'), 'Write the invite');
+  const home = h.agentsById.get(sid);
+  for (const name of ['ask_user_question', 'bash', 'write', 'web_search', 'subagent']) assert.ok(home.restricts.at(-1).deny.includes(name), name);
+  assert.ok(!home.restricts.at(-1).deny.includes('read'));
+  const cat = await api.request('GET', '/__dsh_bots/catalog');
+  assert.deepEqual(cat.tools.map((t) => t.name), [...ALL].sort());
+  assert.equal(cat.tools.find((t) => t.name === 'bash').description, 'bash does it.');
+  // A bot with an ability turned off has those tools denied too.
+  const forge = api.store.find('forge');
+  api.store.save({ ...forge, tools: { ...forge.tools, deny: ['web_search', 'web_fetch'] } });
+  const fsid = await api.userSend(api.store.find('forge'), 'Look it up');
+  assert.deepEqual([...h.agentsById.get(fsid).restricts.at(-1).deny].sort(), ['web_fetch', 'web_search']);
+  env.dispose();
+});
+
 test('0.10.1: a teammate\'s message to the Router opens no task: it goes into the Router\'s conversation, and an answer goes to the task it came from', async () => {
   const env = boot();
   const { h, api, call } = env;
@@ -2275,6 +2303,56 @@ function boardBoot(config) {
   return { ...env, made, folder, atlas: env.api.store.find('atlas') };
 }
 const promptOf = (agent) => [...agent.sections.values()].map((s) => s.text?.()).join('\n');
+
+
+test('0.27.2: a card put in To do for a bot goes to that bot when it starts, dragged or by hand; naming the dispatcher on its page still sends it there', async (t) => {
+  const { api, dispose } = boardBoot();
+  t.after(dispose);
+  const forge = api.store.find('forge');
+  const card = await api.request('POST', '/needs/create', { title: 'Update the pricing page', assignee: '@forge', start: false });
+  assert.equal(card.status, 'todo');
+  assert.equal(card.startWith, forge.id);
+  assert.equal(card.tickets.length, 0);
+  // Dragged to In progress: the board names no one.
+  const started = await api.request('POST', `/needs/${card.id}/start`, {});
+  assert.equal(api.tickets.get(started.tickets[0].id).botId, forge.id);
+  // Its page names the dispatcher: the dispatcher's chat gets it.
+  const other = await api.request('POST', '/needs/create', { title: 'Write the refund rules', assignee: '@forge', start: false });
+  const viaPage = await api.request('POST', `/needs/${other.id}/start`, { assignee: '' });
+  assert.ok(!viaPage.tickets.some((x) => api.tickets.get(x.id)?.botId === forge.id));
+  assert.notEqual(viaPage.status, 'todo');
+  // Put in To do for no one: as before, the dispatcher.
+  const plain = await api.request('POST', '/needs/create', { title: 'Tidy the backlog', start: false });
+  assert.equal(plain.startWith, undefined);
+});
+
+test('0.27.2: a card whose task waits on a question card or a tool approval is waiting for the person, and says what is asked', async (t) => {
+  const { api, h, dispose } = boardBoot();
+  t.after(dispose);
+  const card = await api.request('POST', '/needs/create', { title: 'Count the yearly users', assignee: '@forge' });
+  const task = api.tickets.get(card.tickets[0].id);
+  const agent = h.agentsById.get(task.sessionId);
+  assert.equal((await api.request('GET', `/needs/${card.id}`)).status, 'working');
+  // A question card: the card waits, and its latest word is the question.
+  const asked = askUser(h, agent, DB_QUESTION, { native: noWindow });
+  await settle();
+  let v = await api.request('GET', `/needs/${card.id}`);
+  assert.equal(v.status, 'waiting');
+  assert.deepEqual(v.waiting, [task.id]);
+  assert.deepEqual([v.latest.status, v.latest.ticket, v.latest.preview, v.latest.approval], ['question', task.id, 'Which database?', undefined]);
+  assert.equal((await api.request('GET', '/needs?limit=300')).items.find((x) => x.id === card.id).status, 'waiting');
+  assert.deepEqual(await answerRoute(api, api.state().asks[0].id, [{ id: 'db', selected: ['SQLite'] }]), { ok: true });
+  await asked.out;
+  assert.equal((await api.request('GET', `/needs/${card.id}`)).status, 'working');
+  // A tool approval: waiting too, with what Harness shows in each language.
+  const { out } = approve(h, agent, { displayReason: WRITE_SKILL });
+  v = await api.request('GET', `/needs/${card.id}`);
+  assert.equal(v.status, 'waiting');
+  assert.deepEqual([v.latest.approval, v.latest.display], [true, WRITE_SKILL]);
+  await decideRoute(api, api.state().asks[0].id, { outcome: 'allowed-once' });
+  assert.equal(await out, 'allowed-once');
+  assert.equal((await api.request('GET', `/needs/${card.id}`)).status, 'working');
+});
 
 test('workdirs: a team lead opens a projectless task in the member’s own workspace', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'bots-workdirs-'));

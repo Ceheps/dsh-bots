@@ -5,6 +5,20 @@
 What changed in each version of Bots, newest first, and what to do after upgrading. Bots tells you when a new
 version is out ([Updates](docs/guide.en.md#updates)).
 
+## 0.27.2 — 2026-12-18
+
+- **On Harness 0.3.0-rc.4, a bot's abilities and the dispatcher's limits apply again.** That Harness lists its
+  tools in a new way that Bots could not read: **Abilities** on a bot's profile said no tools were listed, an
+  ability turned off stayed on, and the dispatcher could write files and run commands itself. Bots now reads
+  both ways, so the list, the abilities you turn off and the dispatcher's limits are back. **If you run Harness
+  0.3.0-rc.4, update to this version.**
+- **A card goes to Waiting for you when a bot asks you with a question card or waits for you to allow a tool.**
+  Only a question written in a report moved it there; a question card or an approval left it in progress, and
+  the sidebar's **Requests** count missed it. The card shows what is asked; for an approval, its page says it waits for your approval.
+- **Add to To do keeps who you chose.** A card filed for a teammate with **Add to To do** lost that choice and
+  went to the dispatcher when it started. **Start** on its page, or a drag to **In progress**, now hands it to
+  the bot you chose; its page lets you change that before it starts.
+
 ## 0.27.1 — 2026-12-18
 
 - **Works on Harness 0.3.0.** Bots declared that it works with Harness below 0.3.0 (release candidates

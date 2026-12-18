@@ -512,11 +512,33 @@ export function apply(ctx, config, deps = {}) {
    */
   const toolInfo = new Map();
   const toolLine = (d) => String(d?.description ?? '').split(/(?<=\.)\s/)[0].slice(0, 200);
+  /**
+   * The definitions `scope` sees. Harness to 0.3.0-rc.3 has `tools.definitions(scope)`; 0.3.0-rc.4 has
+   * `tools.visible(scope)` instead, a map from name to definition (or to the several a scope offers at once,
+   * which no conversation can use and is left out).
+   */
+  function seenDefinitions(scope) {
+    const tools = ctx.tools;
+    if (typeof tools?.definitions === 'function') return tools.definitions(scope) ?? [];
+    if (typeof tools?.visible === 'function') return [...(tools.visible(scope)?.values() ?? [])].filter((d) => typeof d?.name === 'string');
+    return [];
+  }
+  /**
+   * The names a limit can hide from `scope`, before any limit: `tools.view(scope).restrictableNames` to
+   * 0.3.0-rc.3, `tools.names(scope).restrictable` in 0.3.0-rc.4. Undefined when Harness offers neither.
+   */
+  function restrictableOf(scope) {
+    const tools = ctx.tools;
+    const view = typeof tools?.view === 'function' ? tools.view(scope) : undefined;
+    if (view?.restrictableNames instanceof Set) return view.restrictableNames;
+    const names = typeof tools?.names === 'function' ? tools.names(scope) : undefined;
+    return names?.restrictable instanceof Set ? names.restrictable : undefined;
+  }
   /** Note the definitions `scope` sees; returns their names. */
   function noteTools(scope) {
     const names = [];
     try {
-      for (const d of ctx.tools?.definitions?.(scope) ?? []) {
+      for (const d of seenDefinitions(scope)) {
         toolInfo.set(d.name, toolLine(d));
         names.push(d.name);
       }
@@ -529,8 +551,8 @@ export function apply(ctx, config, deps = {}) {
   function unlimitedTools(scope) {
     const names = new Set(noteTools(scope));
     try {
-      const hidden = ctx.tools?.view?.(scope)?.restrictableNames;
-      if (hidden instanceof Set) for (const n of hidden) names.add(n);
+      const hidden = restrictableOf(scope);
+      if (hidden) for (const n of hidden) names.add(n);
     } catch {
       // A Harness without the view lists what the scope sees.
     }
@@ -667,8 +689,7 @@ export function apply(ctx, config, deps = {}) {
     if (wanted.length > 0) {
       const tools = service(actx, 'tools');
       try {
-        const view = ctx.tools?.view?.(scopeOf(actx));
-        const known = view?.restrictableNames instanceof Set ? view.restrictableNames : new Set((ctx.tools?.definitions?.() ?? []).map((d) => d.name));
+        const known = restrictableOf(scopeOf(actx)) ?? new Set(seenDefinitions().map((d) => d.name));
         const deny = wanted.filter((n) => known.has(n) && n !== 'run_code');
         if (deny.length > 0 && tools?.restrict) disposers.push(tools.restrict({ deny }));
       } catch (error) {
@@ -2190,6 +2211,8 @@ export function apply(ctx, config, deps = {}) {
       }
       return { need: needs.get(n.id) };
     }
+    // Put in To do with someone chosen: they take it when it starts, by hand or dragged to In progress (0.27.2).
+    if (!start && String(assignee ?? '').trim()) needs.wait(n.id, { after: [], startWith: startWithOf(assignee) });
     if (start) {
       try {
         await startCard(n, assignee);
@@ -2458,7 +2481,22 @@ export function apply(ctx, config, deps = {}) {
   /** The need a ticket (or the task that opened it) counts toward, if any. */
   const needOfTicket = (t) => (t ? needs.byTicket(rootTicketOf(t).id) : undefined);
   const needTasks = (n) => n.tickets.map((id) => tickets.get(id)).filter(Boolean);
-  const needStatusOf = (n) => needStatus(n, needTasks(n), stageOf);
+  /**
+   * A task's stage as its card counts it: one whose conversation waits on a question card or a tool
+   * approval the person has not answered waits for them, as one that reported a question does (0.27.2).
+   */
+  const needStageOf = (t) => (!t.ended && askingIn(t.sessionId) ? 'question' : stageOf(t));
+  const needStatusOf = (n) => needStatus(n, needTasks(n), needStageOf);
+  /** The question card or approval a waiting task's conversation shows, as a card's latest word, or undefined. */
+  function pendingAskOf(list) {
+    for (const t of list) {
+      const a = t.sessionId && !t.ended ? [...asks.values()].find((x) => x.sessionId === t.sessionId) : undefined;
+      if (!a) continue;
+      const text = a.questions.map((q) => q.question).join(' / ');
+      return { status: 'question', at: a.at, botId: t.botId, ticket: t.id, text, ...(a.approval?.display ? { display: a.approval.display } : {}), ...(a.approval ? { approval: true } : {}) };
+    }
+    return undefined;
+  }
   /** What a card must be for the person to archive it: done, or dropped. */
   const ARCHIVABLE = ['done', 'stopped'];
   /** Keep a need's latest status (for when its tasks are pruned). */
@@ -2691,7 +2729,9 @@ export function apply(ctx, config, deps = {}) {
     // The latest word from its tasks: a question waiting for the person first.
     const reports = list.flatMap((t) => t.reports.map((r) => ({ ...r, botId: t.botId, ticket: t.id }))).sort((a, b) => a.at - b.at);
     const asked = s.waiting.length ? reports.filter((r) => s.waiting.includes(r.ticket) && (r.status === 'question' || r.status === 'blocked')).at(-1) : undefined;
-    const latest = asked ?? reports.at(-1);
+    // A question card or an approval waits in the task's conversation, not in a report (0.27.2).
+    const pending = s.waiting.length ? pendingAskOf(list.filter((t) => s.waiting.includes(t.id))) : undefined;
+    const latest = (pending && (!asked || pending.at > asked.at) ? pending : asked) ?? reports.at(-1);
     const first = n.asks[0];
     const ref = cardRefOf(n);
     const updatedAt = Math.max(n.updatedAt, ...list.map((t) => t.updatedAt));
@@ -2701,6 +2741,8 @@ export function apply(ctx, config, deps = {}) {
       ...(n.auto ? { auto: true } : {}),
       ...(ref ? { ref, projectId: n.projectId, number: n.number } : {}),
       ...(n.after?.length && n.todo ? afterRow(n) : {}),
+      // Who takes a card in To do when it starts, waiting for others or not (0.27.2).
+      ...(n.todo && n.startWith ? { startWith: n.startWith } : {}),
       ...(n.links?.length ? { links: n.links } : {}),
       status: s.status,
       done: s.done,
@@ -2713,7 +2755,7 @@ export function apply(ctx, config, deps = {}) {
       ...(n.origin?.who && n.origin.who !== 'the user' ? { who: n.origin.who } : {}),
       ...(n.origin?.threadKey ? { threadKey: n.origin.threadKey } : {}),
       ...(first ? { asked: clip(first.text, 200).text } : {}),
-      ...(latest ? { latest: { status: latest.status, at: latest.at, botId: latest.botId, ticket: latest.ticket, preview: clip(String(latest.text ?? '').trim(), PREVIEW_CHARS).text } } : {}),
+      ...(latest ? { latest: { status: latest.status, at: latest.at, botId: latest.botId, ticket: latest.ticket, preview: clip(String(latest.text ?? '').trim(), PREVIEW_CHARS).text, ...(latest.approval ? { approval: true } : {}), ...(latest.display ? { display: Object.fromEntries(Object.entries(latest.display).map(([k, v]) => [k, clip(String(v), PREVIEW_CHARS).text])) } : {}) } } : {}),
       createdAt: n.createdAt,
       updatedAt,
       ...(s.endedAt ? { endedAt: s.endedAt } : {}),
@@ -7718,7 +7760,8 @@ export function apply(ctx, config, deps = {}) {
           case 'start': {
             const st = needStatusOf(n).status;
             if (st !== 'todo' && st !== 'stopped') throw new Error('this card is under way already: carry it on in the chat, or reply to its task');
-            return { ok: true, ...needView(await startCard(n, String(body.assignee ?? ''))) };
+            // No one named (a card dragged to In progress): whoever it was filed for takes it (0.27.2).
+            return { ok: true, ...needView(await startCard(n, body?.assignee !== undefined ? String(body.assignee ?? '') : (n.startWith ?? ''))) };
           }
           case 'done':
             return { ok: true, ...needView(finishNeed(n, 'user')) };

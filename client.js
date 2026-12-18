@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
     const NS = 'bots';
     const PANEL_ID = 'bots';
     /** The Bots this page is (package.json): the Host says which one it runs, and a stale Host is pointed out. */
-    const BOTS_VERSION = '0.27.1';
+    const BOTS_VERSION = '0.27.2';
     /** The version and GitHub link at the foot of the rail, from the shared update block once apply(ctx) has run. */
     let About = null;
     /** What the page can ask of Harness for a file card (`canPreview`, `previewFile`), once apply(ctx) has run. */
@@ -123,6 +123,8 @@ window.__ModuleLoader__.load({
     /** Pick the current language's side of a `{en, zh}` label. */
     const pick = (v, lang) => (v && typeof v === 'object' ? str(v[lang] ?? v.en ?? v.zh) : str(v));
     const langOf = (t) => (typeof t === 'function' && t('lang') === 'zh' ? 'zh' : 'en');
+    /** A card's latest word as the person reads it: a tool approval in their language when Harness gave one (0.27.2). */
+    const latestText = (t, latest) => (latest?.display ? str(latest.display[langOf(t)]) || str(latest.display.en) || str(latest.preview) : str(latest?.preview));
 
     // --- fetch -------------------------------------------------------------------------
 
@@ -4104,7 +4106,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
               { 'data-dsh-bots-need-latest': latest.status, style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: TINY, color: C.muted, minWidth: 0 } },
               // A delivered card says "done" by its column.
               row.status === 'done' ? null : h(ReportChip, { t, status: latest.status }),
-              h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 } }, str(latest.preview)),
+              h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 } }, latestText(t, latest)),
             )
           : null,
         Number(row.failed) > 0 && row.status !== 'failed' ? h('span', { 'data-dsh-bots-need-failed': row.failed, style: { fontSize: TINY, color: C.error } }, t('needSomeFailed', { n: Number(row.failed) })) : null,
@@ -4203,7 +4205,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         if (blocked) return;
         setBusy(true);
         const attached = { ...(att.images.length ? { images: att.images.map((i) => i.id) } : {}), ...(att.files.length ? { files: att.files } : {}) };
-        void postJson('needs/create', { title: title.trim(), description, projectId: pid, assignee: start ? who : '', start, ...(after && start ? { after: [after] } : {}), ...attached })
+        void postJson('needs/create', { title: title.trim(), description, projectId: pid, assignee: who, start, ...(after && start ? { after: [after] } : {}), ...attached })
           .then((r) => {
             if (r && r.ok !== false) {
               if (r.startError) toast(t('cardNotStarted', { reason: r.startError }), 'error');
@@ -4640,7 +4642,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const [draft, setDraft] = useState(null);
       const [busy, setBusy] = useState(false);
       // The board (Bots 0.12): who a card in To do goes to, its description being edited, marking it done.
-      const [who, setWho] = useState('');
+      const [who, setWho] = useState(null);
       const [desc, setDesc] = useState(null);
       const [confirmDone, setConfirmDone] = useState(false);
       // Its history open beside it, and a message on its way (`sent` counts those that went, for the history to load again).
@@ -4692,6 +4694,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const startable = v.status === 'todo' || v.status === 'stopped';
       const front = bots.find((b) => b.id === primaryId) ?? null;
       const mates = bots.filter((b) => b.id !== primaryId);
+      // Who takes it: the one chosen here, else the one it was filed for (0.27.2), else the dispatcher.
+      const whoNow = who !== null ? who : mates.some((b) => b.id === v.startWith) ? v.startWith : '';
       const saveDesc = () => void post('save', { description: str(desc) }, t('cardSaved')).then((ok) => ok && setDesc(null));
       const waits = afterList(v);
       const waitIds = waits.map((x) => x.id);
@@ -4784,12 +4788,12 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
               startable && mates.length
                 ? h(
                     'select',
-                    { className: 'dshb-input', value: who, disabled: busy, 'aria-label': t('cardAssignee'), 'data-dsh-bots-need-assignee': v.id, onChange: (e) => setWho(e.target.value), style: { width: 'auto', maxWidth: 200, height: 30, fontSize: SMALL } },
+                    { className: 'dshb-input', value: whoNow, disabled: busy, 'aria-label': t('cardAssignee'), 'data-dsh-bots-need-assignee': v.id, onChange: (e) => setWho(e.target.value), style: { width: 'auto', maxWidth: 200, height: 30, fontSize: SMALL } },
                     h('option', { value: '' }, t('cardToDispatcher', { name: front?.name ?? t('dispatcher') })),
                     mates.map((b) => h('option', { key: b.id, value: b.id }, `${b.name} (@${b.handle})`)),
                   )
                 : null,
-              startable ? h(Btn, { kind: 'primary', icon: Icon.play(12), disabled: busy || !front, onClick: () => void post('start', { assignee: who }, t('cardStarted')), 'data-dsh-bots-need-start': v.id }, t('cardStart')) : null,
+              startable ? h(Btn, { kind: 'primary', icon: Icon.play(12), disabled: busy || !front, onClick: () => void post('start', { assignee: whoNow }, t('cardStarted')), 'data-dsh-bots-need-start': v.id }, t('cardStart')) : null,
               draft === null ? h(Btn, { icon: Icon.edit(13), disabled: busy, onClick: () => setDraft(str(v.title)), 'data-dsh-bots-need-rename': v.id }, t('needRename')) : null,
               open || v.status === 'todo' ? h(Btn, { icon: Icon.check(13), disabled: busy, onClick: () => (open ? setConfirmDone(true) : void post('done', {}, t('cardMarkedDone'))), 'data-dsh-bots-need-done': v.id }, t('cardMarkDone')) : null,
               open || v.status === 'todo' ? h(Btn, { kind: 'danger', icon: Icon.stop(12), disabled: busy, onClick: () => setConfirm(true), 'data-dsh-bots-need-drop': v.id }, t('needDrop')) : null,
@@ -4818,8 +4822,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                   ? h(
                       'div',
                       { 'data-dsh-bots-need-asking': asking.ticket, className: 'dshb-card', style: { display: 'flex', flexDirection: 'column', gap: 8, borderColor: tint(C.warn, 45), background: tint(C.warn, 6) } },
-                      h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: SMALL, fontWeight: 600 } }, h(BotFace, { id: asking.botId, size: 18 }), t('needQuestion', { name: botName(t, asking.botId) })),
-                      h(Clamp, { t, text: str(asking.preview), lines: 6, style: { fontSize: SMALL } }),
+                      h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: SMALL, fontWeight: 600 } }, h(BotFace, { id: asking.botId, size: 18 }), t(asking.approval ? 'needApproval' : 'needQuestion', { name: botName(t, asking.botId) })),
+                      h(Clamp, { t, text: latestText(t, asking), lines: 6, style: { fontSize: SMALL } }),
                       h('div', null, h(Btn, { kind: 'primary', size: 'sm', onClick: () => onOpenTask(asking.ticket), 'data-dsh-bots-need-answer': asking.ticket }, t('needAnswer'))),
                     )
                   : null,
@@ -12674,6 +12678,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         needNoResults: 'Nothing delivered yet.',
         needTasks: 'The tasks behind it ({n})',
         needQuestion: '{name} asks:',
+        needApproval: '{name} waits for your approval:',
         needAnswer: 'Answer',
         needRename: 'Rename',
         needRenamed: 'Renamed.',
@@ -14019,6 +14024,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         needNoResults: '还没有交付。',
         needTasks: '背后的任务（{n}）',
         needQuestion: '{name} 在问：',
+        needApproval: '{name} 等你批准：',
         needAnswer: '去回答',
         needRename: '改标题',
         needRenamed: '标题已更新。',
