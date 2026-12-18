@@ -5721,7 +5721,7 @@ test('chat: Outputs and New topic belong to the header, including when only file
   assert.match(collect(v.tree).join(' '), /Document 1/);
 });
 
-test('Apps: Open Artifacts is featured once, searchable and toggled without per-bot connections', async () => {
+test('Apps: Open Artifacts is an ordinary installed app, searchable and configurable outside Featured', async () => {
   const state = { openArtifacts: { enabled: true, supported: true }, localArtifacts: true };
   const v = await threadsChat({ state });
   const base = globalThis.fetch;
@@ -5739,14 +5739,70 @@ test('Apps: Open Artifacts is featured once, searchable and toggled without per-
   const toggle = () => findAll(v.tree, (n) => n.props['data-dsh-bots-oa-toggle'])[0];
   assert.equal(attrs(v.tree, 'data-dsh-bots-open-artifacts').length, 1);
   assert.equal(toggle().props['aria-checked'], true);
+  const row = findAll(v.tree, (n) => n.props['data-dsh-bots-app'] === 'open-artifacts')[0];
+  assert.ok(row);
+  assert.match(collect(row).join(' '), /interactive pages and charts/);
+  assert.doesNotMatch(collect(row).join(' '), /System plugin|downloadable|default|mcp__/i);
+  assert.match(collect(v.tree).join(' '), /Added \(3\)/);
   click(v.tree, 'data-dsh-bots-cat', 'featured');
   await v.rerender();
   assert.equal(attrs(v.tree, 'data-dsh-bots-open-artifacts').length, 1);
+  assert.ok(!attrs(v.tree, 'data-dsh-bots-template').includes('open-artifacts'));
   findAll(v.tree, (n) => n.props['data-dsh-bots-app-search'])[0].props.onChange({ target: { value: 'Open Artifacts' } });
   await v.rerender();
+  assert.deepEqual(attrs(v.tree, 'data-dsh-bots-manage-app'), ['open-artifacts']);
+  assert.ok(!attrs(v.tree, 'data-dsh-bots-add-app').includes('open-artifacts'));
   toggle().props.onClick();
   await v.rerender();
   assert.equal(changes, 1);
   assert.equal(toggle().props['aria-checked'], false);
   assert.ok(!v.posts.some((x) => /apps\/(save|connect)/.test(x.path)));
+});
+
+test('Outputs toggles the actual open pane, including a direct file or artifact preview, without losing the draft', async () => {
+  const file = resultFile('ticket-a', '/report.md');
+  const v = await threadsChat({ items: [{ ...oaMessage('[[artifact:abc|Demo]]'), delivered: [file] }],
+    state: { localArtifacts: true }, services: resultServices() });
+  const button = () => findAll(v.tree, (n) => n.props['data-dsh-bots-workspace'] === 'chat')[0];
+  const composer = () => findAll(v.tree, (n) => n.props['data-dsh-bots-composer'])[0];
+  const toggle = async () => { button().props.onClick(); await v.rerender(); };
+  const expanded = () => button().props['aria-expanded'];
+  composer().props.onChange({ target: { value: 'keep typing' } });
+  assert.equal(expanded(), false);
+  await toggle();
+  assert.equal(expanded(), true);
+  assert.deepEqual(attrs(v.tree, 'data-dsh-bots-result'), ['/report.md']);
+  await toggle();
+  assert.equal(expanded(), false);
+  assert.deepEqual(attrs(v.tree, 'data-dsh-bots-preview-pane'), []);
+  click(v.tree, 'data-dsh-bots-delivered-preview', file.name);
+  await v.rerender();
+  assert.equal(expanded(), true);
+  await toggle();
+  assert.deepEqual(attrs(v.tree, 'data-dsh-bots-preview-pane'), []);
+  click(v.tree, 'data-dsh-bots-artifact', 'abc');
+  await v.rerender();
+  assert.equal(expanded(), true);
+  await toggle();
+  assert.equal(expanded(), false);
+  await toggle();
+  click(v.tree, 'data-dsh-bots-preview-close');
+  await v.rerender();
+  assert.equal(expanded(), false);
+  assert.equal(composer().props.value, 'keep typing');
+});
+
+test('Outputs opens the other conversation when a thread and home share the sidebar', async () => {
+  const v = await threadsChat({ state: { localArtifacts: true } });
+  click(v.tree, 'data-dsh-bots-thread-bar', 'pbeijing1');
+  await v.rerender();
+  const expanded = () => attrs(findAll(v.tree, (n) => n.props['data-dsh-bots-workspace'] && n.props['aria-expanded']), 'data-dsh-bots-workspace');
+  for (const target of ['chat', 'thread', 'chat']) {
+    click(v.tree, 'data-dsh-bots-workspace', target);
+    await v.rerender();
+    assert.deepEqual(expanded(), [target]);
+  }
+  click(v.tree, 'data-dsh-bots-workspace', 'chat');
+  await v.rerender();
+  assert.deepEqual(expanded(), []);
 });

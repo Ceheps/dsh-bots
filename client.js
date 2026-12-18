@@ -911,6 +911,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
 .dshb-preview-path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:${TINY};color:${C.muted}}
 .dshb-results-toggle{display:inline-flex;align-items:center;gap:5px;background:${tint(C.label, 8)};color:${C.label};border:none;border-radius:7px;font:inherit;font-size:${SMALL};font-weight:600;cursor:pointer;padding:4px 8px;white-space:nowrap}
 .dshb-results-toggle:hover{background:${tint(C.label, 15)}}
+.dshb-results-toggle[aria-expanded=true]{background:${C.label};color:${C.onLabel}}
 .dshb-results-toggle b{font-size:11px;font-variant-numeric:tabular-nums}
 .dshb-results-list{flex:1;padding:10px}
 .dshb-results-list>.dshb-input{width:100%;margin-bottom:8px}
@@ -6211,8 +6212,9 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         button(t) {
           const count = list.length + pages.length;
           if (!set || (!count && !store.state?.localArtifacts && !(sessionId && env.workspaceFiles()?.list))) return null;
+          const expanded = env.workspaceOwner === owner;
           return h('button', { type: 'button', className: 'dshb-results-toggle', 'data-dsh-bots-workspace': target, title: t('wsTitle'),
-            onClick: () => open() }, Icon.layers(14), t('wsTitle'), count ? h('b', null, count) : null);
+            'aria-expanded': expanded, onClick: () => expanded ? set(null) : open() }, Icon.layers(14), t('wsTitle'), count ? h('b', null, count) : null);
         },
       };
     }
@@ -8213,7 +8215,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             'div',
             { style: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexWrap: 'wrap' } },
             h('span', { style: { fontWeight: 600 } }, appLabel(app, entry, lang)),
-            channel ? h(Badge, { color: entry.color || C.label }, Icon.chat(10), t('chatChannel')) : h('span', { className: 'dshb-mono', style: { fontSize: 11.5, color: C.faint } }, `mcp__${app.serverName}__*`),
+            entry?.runtime === 'plugin' ? null : channel ? h(Badge, { color: entry.color || C.label }, Icon.chat(10), t('chatChannel')) : h('span', { className: 'dshb-mono', style: { fontSize: 11.5, color: C.faint } }, `mcp__${app.serverName}__*`),
             issue ? h(Badge, { color: '#d97706', title: issue, 'data-dsh-bots-app-issue': app.id }, Icon.alert(11), t('needsSetup')) : null,
           ),
           issue
@@ -8412,7 +8414,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
      * `images`: props of the Images card, whose Add is a bot's (its drawing ability), or null.
      */
     // This plugin belongs to the whole installation, not a bot's connection list.
-    function OpenArtifactsCard({ t, plugin, manage }) {
+    function OpenArtifactsRow({ t, lang, entry, plugin, rowRef }) {
       const [saving, setSaving] = useState(false);
       const [failed, setFailed] = useState(false);
       const toggle = async (on) => {
@@ -8428,23 +8430,20 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           await refreshState();
         } finally { setSaving(false); }
       };
-      const status = !plugin.supported ? 'oaUnavailable' : plugin.enabled ? 'oaEnabled' : 'oaDisabled';
-      return h('div', { className: 'dshb-card', 'data-dsh-bots-open-artifacts': true,
-        style: { display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px', background: `linear-gradient(135deg, ${tint('#0d9488', 10)}, ${C.layer1} 60%)`, borderColor: tint('#0d9488', 32) } },
-        h('span', { className: 'dshb-result-icon', 'data-kind': 'image', style: { width: 46, height: 46, borderRadius: 12 } }, Icon.layers(24)),
-        h('div', { style: { flex: 1, minWidth: 0 } },
-          h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 } },
-            h('b', { style: { fontSize: 14.5 } }, 'Open Artifacts'),
-            h(Badge, { color: C.label }, t('oaGlobal')),
-            h(Badge, { color: plugin.enabled && plugin.supported ? C.ok : C.muted }, t(status))),
-          h('div', { style: { fontSize: SMALL, color: C.muted, marginTop: 4, lineHeight: 1.55 } }, t(!plugin.supported ? 'oaUnsupportedHint' : 'oaPolicy')),
-          failed ? h('div', { role: 'alert', style: { color: C.error, fontSize: SMALL } }, t('actionFailed')) : null),
-        manage ? h(Switch, { 'data-dsh-bots-oa-toggle': true, title: t('oaSwitch'), disabled: saving || !plugin.supported, on: plugin.enabled && plugin.supported, onChange: toggle }) : null);
+      return h('div', { ref: rowRef, 'data-dsh-bots-open-artifacts': true },
+        h(AppRow, {
+          t, lang, app: entry, entry,
+          extra: !plugin.supported || failed ? h('span', { role: 'status', style: { fontSize: SMALL, color: failed ? C.error : C.muted } },
+            t(failed ? 'actionFailed' : 'oaUnavailable')) : null,
+          actions: h(Switch, { 'data-dsh-bots-oa-toggle': true, title: t('oaSwitch'), disabled: saving || !plugin.supported,
+            on: plugin.enabled && plugin.supported, onChange: toggle }),
+        }));
     }
 
-    function AppGallery({ t, lang, catalog, added, busy, onAdd, installs, images: imagesProps, head, manage = false }) {
+    function AppGallery({ t, lang, catalog, added, busy, onAdd, installs, images: imagesProps, head, builtIn, onManage }) {
       const s = useStore();
-      const entries = Array.isArray(catalog?.templates) ? catalog.templates : [];
+      const templates = Array.isArray(catalog?.templates) ? catalog.templates : [];
+      const entries = builtIn && templates.length ? [...templates, builtIn] : templates;
       // Harness's own Computer Use: its state is the Host's, read whenever the library shows.
       useEffect(() => {
         void loadComputerUse(true);
@@ -8457,15 +8456,13 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const needle = q.trim().toLowerCase();
       const catLabel = (id) => pick(categories.find((c) => c.id === id), lang) || id;
       const matches = (e) => !needle || [e.id, e.serverName, pick(e.name, 'en'), pick(e.name, 'zh'), pick(e.description, 'en'), pick(e.description, 'zh'), catLabel(e.category)].some((s) => str(s).toLowerCase().includes(needle));
-      const card = (e) => h(AppCard, { key: e.id, t, lang, entry: e, added: added.has(e.id) && !e.custom, busy, onAdd: () => onAdd(e), region: e.region === 'cn' ? t('regionCn') : '' });
+      const card = (e) => h(AppCard, { key: e.id, t, lang, entry: e, added: e === builtIn || (added.has(e.id) && !e.custom), busy, onAdd: () => onAdd(e), onManage: e === builtIn ? onManage : null, region: e.region === 'cn' ? t('regionCn') : '' });
       const grid = (list) => h('div', { 'data-dsh-bots-gallery-grid': true, style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(232px, 1fr))', gap: 10 } }, list.map(card));
       const subhead = (text, n) => h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 6, fontSize: SMALL, fontWeight: 700, color: C.primary, margin: '6px 0 0' } }, text, n !== undefined ? h('span', { style: { fontSize: TINY, fontWeight: 500, color: C.faint } }, n) : null);
       // Axline, an app teams add (its id is from before its rename), featured right after Harness's own Computer Use.
       const axEntry = entries.find((e) => e.id === 'open-computer-use');
       const rest = (list) => list.filter((e) => e !== axEntry);
       const axCard = axEntry ? h(AxlineCard, { t, lang, entry: axEntry, ocu: catalog?.axline, added: added.has(axEntry.id), busy, installing: installs.installing, onAdd: () => onAdd(axEntry), onInstall: installs.installAxline, onRecheck: () => void loadCatalog(true) }) : null;
-      const oa = s.state?.openArtifacts;
-      const oaCard = oa ? h(OpenArtifactsCard, { t, plugin: oa, manage }) : null;
       const cuCard = cu ? h(ComputerUseCard, { t, lang, cu, busy: installs.cuBusy, onEnable: installs.enableComputerUse, onAsk: installs.askPermission, onRecheck: () => void loadComputerUse(true) }) : null;
       const imagesCard = images ? h(ImagesCard, { t, lang, images, busy, installing: installs.imagesInstalling, onInstall: installs.installImages, onRecheck: () => void loadCatalog(true), ...(imagesProps ?? {}) }) : null;
       const column = (...children) => h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } }, ...children);
@@ -8473,18 +8470,16 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       if (entries.length === 0) gallery = h('div', { style: { fontSize: SMALL, color: C.faint } }, catalog ? t('noTemplates') : t('loading'));
       else if (needle) {
         const found = rest(entries.filter(matches));
-        const oaMatch = oa && ('open artifacts open agent artifacts oaa 作品 交互 本机 ' + t('oaPolicy')).toLowerCase().includes(needle);
-        const plugins = [oaMatch ? oaCard : null, cu && matches({ ...cu, serverName: `${cu.package} ${cu.helper}` }) ? cuCard : null, axEntry && matches({ ...axEntry, serverName: `${axEntry.serverName} ocu open computer use` }) ? axCard : null, images && matches({ ...images, serverName: images.package }) ? imagesCard : null].filter(Boolean);
+        const plugins = [cu && matches({ ...cu, serverName: `${cu.package} ${cu.helper}` }) ? cuCard : null, axEntry && matches({ ...axEntry, serverName: `${axEntry.serverName} ocu open computer use` }) ? axCard : null, images && matches({ ...images, serverName: images.package }) ? imagesCard : null].filter(Boolean);
         if (plugins.length) gallery = column(...plugins, found.length ? grid(found) : null);
         else gallery = found.length ? grid(found) : h('div', { style: { fontSize: SMALL, color: C.faint, padding: '16px 0' } }, t('noAppMatch', { q: q.trim() }));
-      } else if (cat === 'featured') gallery = column(cuCard, axCard, oaCard, imagesCard, grid(rest(entries.filter((e) => e.featured))));
-      else if (cat !== 'all') gallery = column(cu && cat === cu.category ? cuCard : null, axEntry && cat === axEntry.category ? axCard : null, cat === 'work' ? oaCard : null, images && cat === images.category ? imagesCard : null, grid(rest(entries.filter((e) => e.category === cat))));
+      } else if (cat === 'featured') gallery = column(cuCard, axCard, imagesCard, grid(rest(entries.filter((e) => e.featured))));
+      else if (cat !== 'all') gallery = column(cu && cat === cu.category ? cuCard : null, axEntry && cat === axEntry.category ? axCard : null, images && cat === images.category ? imagesCard : null, grid(rest(entries.filter((e) => e.category === cat))));
       else
         gallery = column(
           subhead(t('featured')),
           cuCard,
           axCard,
-          oaCard,
           imagesCard,
           grid(rest(entries.filter((e) => e.featured))),
           categories
@@ -8545,29 +8540,31 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             void refreshState();
           } else toast(r?.reason || t('actionFailed'), 'error');
         });
-      const list =
-        apps.length === 0
-          ? h('div', { className: 'dshb-card', style: { borderStyle: 'dashed', background: 'transparent', fontSize: SMALL, color: C.faint, textAlign: 'center', padding: '16px 14px' } }, t('noTeamApps'))
-          : RowBox(
-              apps.map((app, i) =>
-                rowWrap(
-                  app.id,
-                  i,
-                  h(AppRow, {
-                    t,
-                    lang,
-                    app,
-                    entry: entryOf(app),
-                    issue: str(app.issue),
-                    extra: h('div', { style: { marginTop: 3 } }, h(UsedBy, { t, ids: app.usedBy, bots })),
-                    actions: [
-                      h(Btn, { key: 'c', size: 'sm', kind: app.issue ? 'primary' : 'default', icon: Icon.edit(12), onClick: () => dialogs.edit(app), 'data-dsh-bots-configure': app.id }, t('configure')),
-                      h(Btn, { key: 'r', size: 'sm', kind: 'ghost', icon: Icon.trash(12), title: t('remove'), className: 'dshb-btn dshb-btn-sm dshb-btn-icon dshb-btn-ghost dshb-btn-danger', onClick: () => setConfirm(app), 'data-dsh-bots-remove-app': app.id }),
-                    ],
-                  }),
-                ),
-              ),
-            );
+      const plugin = s.state?.openArtifacts;
+      const rowRef = useRef(null);
+      const builtIn = plugin ? { id: 'open-artifacts', name: 'Open Artifacts', category: 'work', icon: 'OA',
+        color: '#0d9488', runtime: 'plugin', description: t('oaDescription') } : null;
+      const rows = apps.map((app, i) =>
+        rowWrap(
+          app.id,
+          i,
+          h(AppRow, {
+            t,
+            lang,
+            app,
+            entry: entryOf(app),
+            issue: str(app.issue),
+            extra: h('div', { style: { marginTop: 3 } }, h(UsedBy, { t, ids: app.usedBy, bots })),
+            actions: [
+              h(Btn, { key: 'c', size: 'sm', kind: app.issue ? 'primary' : 'default', icon: Icon.edit(12), onClick: () => dialogs.edit(app), 'data-dsh-bots-configure': app.id }, t('configure')),
+              h(Btn, { key: 'r', size: 'sm', kind: 'ghost', icon: Icon.trash(12), title: t('remove'), className: 'dshb-btn dshb-btn-sm dshb-btn-icon dshb-btn-ghost dshb-btn-danger', onClick: () => setConfirm(app), 'data-dsh-bots-remove-app': app.id }),
+            ],
+          }),
+        ),
+      );
+      if (builtIn) rows.push(rowWrap(builtIn.id, rows.length, h(OpenArtifactsRow, { t, lang, entry: builtIn, plugin, rowRef })));
+      const list = rows.length ? RowBox(rows)
+        : h('div', { className: 'dshb-card', style: { borderStyle: 'dashed', background: 'transparent', fontSize: SMALL, color: C.faint, textAlign: 'center', padding: '16px 14px' } }, t('noTeamApps'));
       const users = (confirm?.usedBy ?? []).length;
       return h(
         'div',
@@ -8585,15 +8582,19 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             'div',
             { style: { maxWidth: 940, display: 'flex', flexDirection: 'column', gap: 24 } },
             catalog && catalog.mcp === false ? h('div', { style: { fontSize: SMALL, color: C.warn } }, t('mcpMissing')) : null,
-            h(Section, { title: t('teamApps', { n: apps.length }) }, list),
+            h(Section, { title: t('teamApps', { n: rows.length }) }, list),
             h(
               Section,
-              { title: t('appGallery'), hint: t('appGalleryHint', { n: entries.length }) },
+              { title: t('appGallery'), hint: t('appGalleryHint', { n: entries.length + (builtIn ? 1 : 0) }) },
               h(AppGallery, {
                 t,
                 lang,
                 catalog,
-                manage: true,
+                builtIn,
+                onManage: () => {
+                  rowRef.current?.scrollIntoView({ block: 'center' });
+                  rowRef.current?.querySelector('[role=switch]')?.focus({ preventScroll: true });
+                },
                 added: new Set(apps.map((a) => a.template)),
                 busy: dialogs.busy,
                 onAdd: (e) => dialogs.add(e, []),
@@ -8928,7 +8929,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       );
     }
 
-    function AppCard({ t, lang, entry, added, busy, onAdd, region }) {
+    function AppCard({ t, lang, entry, added, busy, onAdd, onManage, region }) {
       return h(
         'div',
         { className: 'dshb-appcard', 'data-dsh-bots-template': entry.id },
@@ -8956,7 +8957,9 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           entry.keyUrl ? h(ExtLink, { href: entry.keyUrl }, isChannelEntry(entry) ? t('createChatBot') : t('getKey')) : entry.homepage ? h(ExtLink, { href: entry.homepage, style: { color: C.faint } }, t('docs')) : null,
           h('span', { style: { flex: 1 } }),
           // The team has one already: another one of a kind has keys of its own (a second GitHub account).
-          h(Btn, { size: 'sm', kind: added ? 'ghost' : 'default', icon: Icon.plus(12), disabled: busy, onClick: onAdd, 'data-dsh-bots-add-app': entry.id }, added ? t('addAnother') : t('add')),
+          onManage
+            ? h(Btn, { size: 'sm', onClick: onManage, 'data-dsh-bots-manage-app': entry.id }, t('configure'))
+            : h(Btn, { size: 'sm', kind: added ? 'ghost' : 'default', icon: Icon.plus(12), disabled: busy, onClick: onAdd, 'data-dsh-bots-add-app': entry.id }, added ? t('addAnother') : t('add')),
         ),
       );
     }
@@ -11358,6 +11361,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const workspaceFiles = env.workspaceFiles?.();
       const env2 = {
         ...env,
+        workspaceOwner: preview?.owner,
         setWorkspace: workspaceFiles || s.state?.localArtifacts || s.state?.apps?.some((a) => a.template === 'open-agent-artifacts') ? setPreview : null,
         notify: showToast,
         openBot: (bot) =>
@@ -11415,7 +11419,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
           onUsage: () => setView('usage'),
           onMemory: () => setView('memory'),
           onApps: () => openApps(),
-          appCount: Array.isArray(s.state?.apps) ? s.state.apps.length : 0,
+          appCount: (Array.isArray(s.state?.apps) ? s.state.apps.length : 0) + (s.state?.openArtifacts ? 1 : 0),
           onSettings: () => setSettings(true),
           teamNotes: s.state?.teamNotes ?? 0,
           onTasks: () => {
@@ -11937,13 +11941,9 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         oaHistoryError: 'Version history unavailable. Check sign-in, access and allowed origins.',
         oaTry: 'Try example',
         oaExample: 'Weekend trip budget',
-        oaGlobal: 'System plugin · All bots',
-        oaEnabled: 'On',
-        oaDisabled: 'Off',
         oaUnavailable: 'Unavailable',
-        oaSwitch: 'Enable Open Artifacts for all bots',
-        oaPolicy: 'Deliver downloadable files by default. Create local interactive artifacts only on explicit request. Turning this off keeps saved work.',
-        oaUnsupportedHint: 'Local artifacts need a local DSH host with native module support. You can still receive files.',
+        oaSwitch: 'Enable Open Artifacts',
+        oaDescription: 'Create interactive pages and charts in chat and revisit earlier versions.',
         oaSaved: 'Saved artifact “{title}”',
         oaLocal: 'Local artifact',
         oaLocalNew: 'Create interactive artifact',
@@ -13299,13 +13299,9 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         oaHistoryError: '无法读取版本记录，请检查登录、权限和允许的来源。',
         oaTry: '试用示例',
         oaExample: '周末旅行预算',
-        oaGlobal: '系统插件 · 所有 Bot',
-        oaEnabled: '已开启',
-        oaDisabled: '已关闭',
         oaUnavailable: '当前环境不可用',
-        oaSwitch: '为所有 Bot 启用 Open Artifacts',
-        oaPolicy: '默认交付可下载的文件。只有明确要求时才制作本机交互作品。关闭后保留已有作品。',
-        oaUnsupportedHint: '本机交互作品需要支持原生模块的本地 DSH。普通文件交付不受影响。',
+        oaSwitch: '启用 Open Artifacts',
+        oaDescription: '在对话中制作交互页面和图表，随时查看历史版本。',
         oaSaved: '已保存作品「{title}」',
         oaLocal: '本机交互作品',
         oaLocalNew: '创建交互作品',

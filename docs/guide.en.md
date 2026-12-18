@@ -158,7 +158,7 @@ widths. The Harness sidebar stays as you left it.
   the rest show in the main chat, marked **Not sent to a topic**. A reply to Feishu / Lark brings the files themselves
   (pictures as images, other files as attachments; see [Feishu / Lark](#feishu--lark)); other chat apps get only the
   words, and the cards show in the Bots panel.
-- **Review and revise in Outputs.** Open **Outputs** at the top right of the chat or in the header of a thread, task
+- **Review and revise in Outputs.** Toggle **Outputs** at the top right of the chat or in the header of a thread, task
   or request history. The list shows files in the loaded history, latest delivery first, once per source session
   and path. With more than five files you can search paths and descriptions. Click an image to toggle actual size.
   Right-click a file or use **…** to copy its path, reference it or ask for changes. Select text in a Markdown or
@@ -197,7 +197,7 @@ widths. The Harness sidebar stays as you left it.
 
 ### Local interactive artifacts
 
-**Apps → Featured → Open Artifacts** is a global switch, on by default for new and upgraded installations.
+**Apps → Added → Open Artifacts** is a global switch, on by default for new and upgraded installations.
 Bots are instructed to deliver downloadable files unless you expressly request an interactive artifact or a revision.
 You can request both. Turning it off preserves existing artifacts for when you turn it back on. File previews,
 downloads and separately configured external services keep working.
