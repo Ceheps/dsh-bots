@@ -5,6 +5,16 @@
 What changed in each version of Bots, newest first, and what to do after upgrading. Bots tells you when a new
 version is out ([Updates](docs/guide.en.md#updates)).
 
+## 0.27.1 — 2026-12-18
+
+- **Works on Harness 0.3.0.** Bots declared that it works with Harness below 0.3.0 (release candidates
+  included), so once 0.3.0 itself is out Harness would refuse to load it and would not offer a newer version.
+  It now declares Harness below 0.4.0. **Update to this version before Harness updates to 0.3.0.** If Harness
+  gets there first, update Bots from **Plugins**.
+- **An open window hears of a new version.** When the window comes back to the front and the last check is
+  an hour old, Bots checks again, so a window left open for days still shows **Update** in the sidebar. Still
+  no timers. See [Updates](docs/guide.en.md#updates).
+
 ## 0.27.0 — 2026-12-18
 
 - **Review outputs beside chat.** Search recent deliveries, right-click to copy a path or reference a file, zoom images, and select text to request changes. Review the draft before sending.

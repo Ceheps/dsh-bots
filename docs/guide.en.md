@@ -1097,7 +1097,8 @@ on its card under **Apps**.
 
 The plugin checks whether a newer version of itself is out once when Harness starts (or the window
 reloads), and again each time you open the Bots panel; opening it again within a minute reuses the
-answer, and nothing checks in the background. The check goes through Harness's own plugin manager, the
+answer. When the window comes back to the front and the last check is an hour old, it checks again, so a
+window left open for days still hears of a new version; nothing runs on a timer. The check goes through Harness's own plugin manager, the
 same check as the Versions section in **Plugins**, and asks the npm registry only about this package.
 A newer version shows as **Update** at the right end of Bots's row in the left sidebar (a dot on its
 icon while the sidebar is folded; the same spot says when an update is running or has failed), and as
