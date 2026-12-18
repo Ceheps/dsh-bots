@@ -5,6 +5,13 @@
 What changed in each version of Bots, newest first, and what to do after upgrading. Bots tells you when a new
 version is out ([Updates](docs/guide.en.md#updates)).
 
+## 0.27.0 — 2026-12-18
+
+- **Review outputs beside chat.** Search recent deliveries, right-click to copy a path or reference a file, zoom images, and select text to request changes. Review the draft before sending.
+- **Local interactive artifacts.** Choose Outputs → Create interactive artifact to ask for a calculator, chart or interactive page. Open the card to use it and click the clock to browse versions. No server address or token is needed on supported local hosts. You can also connect a separate Open Agent Artifacts server.
+- **Downloadable files remain the default.** Ask explicitly for an interactive artifact. Turn the local plugin off under Apps → Added → Open Artifacts without deleting saved work.
+- Outputs and New topic now sit at the top right of chat. Outputs toggles the pane and stays highlighted only while it is open.
+
 ## 0.26.1 — 2026-12-16
 
 - **The Chinese panel calls the dispatcher 调度员 everywhere.** Some places said 调度者 and others 调度员; now it is

@@ -14,6 +14,7 @@ test('local artifacts: reject remote listeners, external OAA configuration and u
   let boots = 0;
   const svc = createLocalArtifacts({ getOrigin, start: () => { boots++; }, env: { OAA_DATABASE_URL: 'other' } });
   await assert.rejects(svc.view('../outside'), /Invalid/);
+  await assert.rejects(svc.view(':example'), /Invalid/);
   await assert.rejects(svc.run({ action: 'update', id: 'abc' }), /base_version/);
   await assert.rejects(svc.run({ action: 'create', html: '🦋'.repeat(140000) }), /512 KiB/);
   await assert.rejects(svc.view('valid'), /overrides/);
@@ -29,9 +30,6 @@ test('local artifacts: real native service shares startup, checks versions, clos
   const options = { dir, getOrigin, start(opts) { starts++; return start(opts); } };
   let svc = createLocalArtifacts(options);
   try {
-    const [a, b] = await Promise.all([svc.example(), svc.example()]);
-    assert.equal(a.id, b.id);
-    assert.match((await svc.run({ action: 'read', id: a.id })).text, /周末旅行预算/);
     const args = { action: 'create', html: '<b>First</b>', title: 'Weekend' };
     const [one, two] = await Promise.all([svc.run(args), svc.run(args)]);
     assert.notEqual(one.id, two.id);
@@ -48,7 +46,6 @@ test('local artifacts: real native service shares startup, checks versions, clos
     assert.equal(me.workspaces[0].role, 'viewer');
     await svc.close();
     svc = createLocalArtifacts(options);
-    assert.equal((await svc.example()).id, a.id);
     const read = await svc.run({ action: 'read', id });
     assert.equal(read.version, 2);
     assert.match(read.text, /<b>Revised/);

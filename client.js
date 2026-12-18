@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
     const NS = 'bots';
     const PANEL_ID = 'bots';
     /** The Bots this page is (package.json): the Host says which one it runs, and a stale Host is pointed out. */
-    const BOTS_VERSION = '0.26.1';
+    const BOTS_VERSION = '0.27.0';
     /** The version and GitHub link at the foot of the rail, from the shared update block once apply(ctx) has run. */
     let About = null;
     /** What the page can ask of Harness for a file card (`canPreview`, `previewFile`), once apply(ctx) has run. */
@@ -6041,11 +6041,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         void localView(page.id).then((v) => { if (live) setView(v); });
         return () => { live = false; };
       }, [page.id, retry]);
-      if (view) {
-        const id = page.id === ':example' ? view.id : page.id;
-        return h(ArtifactView, { ...props, grant: view.token,
-          page: { ...page, id, marker: page.marker || '[[artifact:' + id + '|' + page.title + ']]', origin: view.origin, url: view.origin + '/p/' + id } });
-      }
+      if (view) return h(ArtifactView, { ...props, grant: view.token,
+        page: { ...page, origin: view.origin, url: view.origin + '/p/' + page.id } });
       return h(ResizablePane, { kind: 'preview', t, className: 'dshb-preview' },
         h('div', { className: 'dshb-preview-head' }, h('b', { style: { flex: 1 } }, page.title),
           h(Btn, { kind: 'ghost', title: t('close'), icon: Icon.close(), onClick: onClose })),
@@ -6315,9 +6312,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         typeof files?.list === 'function' && sessionId ? h(PreviewFolder, { key: sessionId, t, files, sessionId, menu: openMenu, root, onSelect: (next) => select({ sessionId, path: next }) }) : null,
         updated ? h('button', { type: 'button', className: 'dshb-results-update', style: { margin: '6px 12px' }, onClick: refresh,
           'data-dsh-bots-result-update': true }, Icon.refresh(13), t('wsUpdated')) : null,
-        !path && composer && store.state?.localArtifacts ? h('div', { style: { padding: '10px 14px 0', display: 'flex', gap: 8, flexWrap: 'wrap' } },
-          h(Btn, { icon: Icon.play(), 'data-dsh-bots-local-example': true, title: t('oaExample'),
-            onClick: () => onSelect({ ...preview, page: { id: ':example', local: true, title: t('oaExample'), url: 'local:example' } }) }, t('oaTry')),
+        !path && composer && store.state?.localArtifacts ? h('div', { style: { padding: '10px 14px 0' } },
           h(Btn, { icon: Icon.plus(), 'data-dsh-bots-local-create': true, title: t('wsDraftHint'),
             onClick: () => { if (composer.current?.(null, t('oaLocalCreate'))) env.notify(t('wsAdded')); } }, t('oaLocalNew'))) : null,
         path ? h(PreviewBody, { key: revision, t, files, sessionId, path, onGone: path === f.path ? preview.onGone : null, env, onQuote: setQuote })
@@ -11940,8 +11935,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         oaVersions: 'Versions',
         oaLive: 'Live',
         oaHistoryError: 'Version history unavailable. Check sign-in, access and allowed origins.',
-        oaTry: 'Try example',
-        oaExample: 'Weekend trip budget',
         oaUnavailable: 'Unavailable',
         oaSwitch: 'Enable Open Artifacts',
         oaDescription: 'Create interactive pages and charts in chat and revisit earlier versions.',
@@ -13298,8 +13291,6 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         oaVersions: '版本记录',
         oaLive: '当前版本',
         oaHistoryError: '无法读取版本记录，请检查登录、权限和允许的来源。',
-        oaTry: '试用示例',
-        oaExample: '周末旅行预算',
         oaUnavailable: '当前环境不可用',
         oaSwitch: '启用 Open Artifacts',
         oaDescription: '在对话中制作交互页面和图表，随时查看历史版本。',

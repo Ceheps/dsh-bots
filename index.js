@@ -7835,7 +7835,7 @@ export function apply(ctx, config, deps = {}) {
           return postJson(req, res, async ({ id }) => {
             try {
               const instance = await local();
-              return await (id === ':example' ? instance.example() : instance.view(id));
+              return await instance.view(id);
             }
             catch { return { ok: false, reason: 'local-artifact-unavailable' }; }
           }, 1024);

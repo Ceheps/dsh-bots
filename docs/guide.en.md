@@ -202,9 +202,7 @@ Bots are instructed to deliver downloadable files unless you expressly request a
 You can request both. Turning it off preserves existing artifacts for when you turn it back on. File previews,
 downloads and separately configured external services keep working.
 
-On Desktop or local Web, open a bot chat and choose **Outputs → Try example** to adjust a trip budget without sending a message or calling a model.
-
-Choose **Outputs → Create interactive artifact** at the top right of the chat, describe what you want and send.
+On Desktop or local Web, choose **Outputs → Create interactive artifact** at the top right of the chat, describe what you want and send.
 You can also ask a bot directly. Open the card beside chat, use the clock to inspect earlier versions or
 choose **Ask for changes** to reference the current artifact in the draft. All bots, including the dispatcher, can use this plugin subject to existing file permissions.
 
