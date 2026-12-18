@@ -5,6 +5,13 @@
 What changed in each version of Bots, newest first, and what to do after upgrading. Bots tells you when a new
 version is out ([Updates](docs/guide.en.md#updates)).
 
+## 0.27.3 — 2026-12-18
+
+- **A new bot starts with Manage Harness plugins off.** Bots hired from a team template always had it off, but a
+  bot made with **New bot**, or by another bot, had it on. Now they match: the ability is marked **Use with care**
+  and a bot rarely needs it; turn it on under **Abilities** on its profile. Bots you already have keep what they
+  have; turn it off on a bot's profile if you like.
+
 ## 0.27.2 — 2026-12-18
 
 - **On Harness 0.3.0-rc.4, a bot's abilities and the dispatcher's limits apply again.** That Harness lists its

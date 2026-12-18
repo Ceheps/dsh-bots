@@ -141,9 +141,11 @@ test('bot_create saves the selected model and built-in ability groups independen
   const selection = { provider: 'local', model: 'chat::small' };
   const capabilities = ['web', 'files'];
   const others = ABILITIES.filter((a) => !capabilities.includes(a.id)).flatMap((a) => a.tools);
+  // Left out, the risky groups start off, as on a hired template bot (0.27.3).
+  const risky = ABILITIES.filter((a) => a.risky).flatMap((a) => a.tools);
   for (const [args, expectedModel, expectedDeny] of [
-    [{}, null, []],
-    [{ model }, selection, []],
+    [{}, null, risky],
+    [{ model }, selection, risky],
     [{ capabilities }, null, others],
     [{ model, capabilities }, selection, others],
     [{ capabilities: [] }, null, ABILITIES.flatMap((a) => a.tools)],
@@ -154,6 +156,17 @@ test('bot_create saves the selected model and built-in ability groups independen
     assert.deepEqual(saved.tools, { deny: expectedDeny });
     await call('bot_delete', { bot: bot.id });
   }
+});
+
+test('0.27.3: a bot made in the panel starts with managing Harness plugins off; saving it later keeps what it has', async () => {
+  const r = api.routes.save.post({ bot: { name: 'Fresh', handle: 'fresh', bio: '', persona: 'You help.' } });
+  assert.equal(r.ok, true);
+  assert.deepEqual(api.store.find('fresh').tools.deny, ['plugin_manager']);
+  // Turned on in its profile (the panel sends the whole deny list), it stays on through later saves.
+  api.routes.save.post({ bot: { id: r.bot.id, tools: { deny: [] } } });
+  api.routes.save.post({ bot: { id: r.bot.id, bio: 'Still helps.' } });
+  assert.deepEqual(api.store.find('fresh').tools.deny, []);
+  await call('bot_delete', { bot: r.bot.id });
 });
 
 test('bot_create rejects invalid models and capabilities before saving a bot', async () => {

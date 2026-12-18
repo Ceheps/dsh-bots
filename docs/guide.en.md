@@ -485,7 +485,8 @@ A bot works in ordinary Harness conversations, so everything Harness can do, a b
 
 - **Abilities**: web search, files, running commands and code, Office documents, image generation,
   sub-agents and workflows, handing over files… switched per bot on its Profile tab (a reviewer bot
-  that cannot run commands, for instance). In a team of more than one bot, the dispatcher has no Harness sub-agents or
+  that cannot run commands, for instance). A new bot has every one on except **Manage Harness plugins** (marked
+  **Use with care**), which you turn on when it needs it. In a team of more than one bot, the dispatcher has no Harness sub-agents or
   workflows: work in parallel goes to teammates, so the panel shows it as their tasks (even when a skill says to start
   sub-agents). The other bots keep them.
 - **Skills**:

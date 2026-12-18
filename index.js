@@ -5193,6 +5193,8 @@ export function apply(ctx, config, deps = {}) {
     items: { type: 'object', additionalProperties: false, properties: { name: { type: 'string', required: true }, description: { type: 'string' }, content: { type: 'string', description: 'Markdown instructions the bot loads when the skill applies.' } } },
   };
   const abilityIds = ABILITIES.map((a) => a.id);
+  // A new bot starts with every ability but the risky ones (managing Harness plugins), as a hired template bot does (0.27.3).
+  const newBotTools = () => ({ deny: denyFor(ABILITIES.filter((a) => a.risky).map((a) => a.id)) });
   function toolsForCapabilities(capabilities) {
     if (!Array.isArray(capabilities)) throw new Error('capabilities must be an array of built-in ability IDs');
     for (const id of capabilities) {
@@ -5302,7 +5304,7 @@ export function apply(ctx, config, deps = {}) {
         ...AVATAR_PARAMS,
         skills: { ...skillInput, description: 'Skills to give it.' },
         model: { type: 'string', description: 'A provider::model from the Harness model catalog. Omit to use the Harness default.' },
-        capabilities: { type: 'array', items: { type: 'string', enum: abilityIds }, description: 'Built-in ability groups to enable. All other groups are switched off. Omit for the defaults, or pass [] to switch off every group.' },
+        capabilities: { type: 'array', items: { type: 'string', enum: abilityIds }, description: 'Built-in ability groups to enable. All other groups are switched off. Omit for the defaults (every group but plugins), or pass [] to switch off every group.' },
         team: { type: 'string', description: 'A team it joins (its id or name, as bot_list shows them: a hired one or one the person made); leave it out for none. Its work then comes through the team\'s lead, if it has one.' },
       },
       output: { schema: anyValue, render: (_a, v) => text(v.text), presentationMeta: (_a, v) => lossless({ bot: v.bot }) },
@@ -5310,7 +5312,7 @@ export function apply(ctx, config, deps = {}) {
         const caller = actor(exec);
         const by = caller.bot;
         tooManySkills((args.skills ?? []).length);
-        const tools = args.capabilities === undefined ? undefined : toolsForCapabilities(args.capabilities);
+        const tools = args.capabilities === undefined ? newBotTools() : toolsForCapabilities(args.capabilities);
         const model = args.model === undefined ? undefined : await modelArg(args.model);
         const team = teamArg(args.team);
         const bot = store.save(
@@ -7344,6 +7346,7 @@ export function apply(ctx, config, deps = {}) {
             return { ok: false, reason: error.message };
           }
         }
+        if (!prev && input.tools === undefined) input.tools = newBotTools();
         const bot = store.save(input, { createdBy: 'user' });
         applyModel(bot);
         return { ok: true, bot: { ...publicBot(bot), status: botStatus(bot) } };
