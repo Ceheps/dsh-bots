@@ -158,7 +158,7 @@ widths. The Harness sidebar stays as you left it.
   the rest show in the main chat, marked **Not sent to a topic**. A reply to Feishu / Lark brings the files themselves
   (pictures as images, other files as attachments; see [Feishu / Lark](#feishu--lark)); other chat apps get only the
   words, and the cards show in the Bots panel.
-- **Review and revise in Outputs.** Open **Outputs** below the chat composer or in the header of a thread, task
+- **Review and revise in Outputs.** Open **Outputs** at the top right of the chat or in the header of a thread, task
   or request history. The list shows files in the loaded history, latest delivery first, once per source session
   and path. With more than five files you can search paths and descriptions. Click an image to toggle actual size.
   Right-click a file or use **…** to copy its path, reference it or ask for changes. Select text in a Markdown or
@@ -197,12 +197,16 @@ widths. The Harness sidebar stays as you left it.
 
 ### Local interactive artifacts
 
+**Apps → Featured → Open Artifacts** is a global switch, on by default for new and upgraded installations.
+Bots are instructed to deliver downloadable files unless you expressly request an interactive artifact or a revision.
+You can request both. Turning it off preserves existing artifacts for when you turn it back on. File previews,
+downloads and separately configured external services keep working.
+
 On Desktop or local Web, open a bot chat and choose **Outputs → Try example** to adjust a trip budget without sending a message or calling a model.
 
-Choose **Outputs → Create interactive artifact** under the composer, describe what you want and send.
+Choose **Outputs → Create interactive artifact** at the top right of the chat, describe what you want and send.
 You can also ask a bot directly. Open the card beside chat, use the clock to inspect earlier versions or
-choose **Ask for changes** to reference the current artifact in the draft. A routing dispatcher delegates
-this work to a worker with file access.
+choose **Ask for changes** to reference the current artifact in the draft. All bots, including the dispatcher, can use this plugin subject to existing file permissions.
 
 No app setup, server address, account or agent token is required. Bots starts its local Open Agent Artifacts engine
 on demand. Each artifact is self-contained HTML (up to 512 KiB, inline CSS and JS). The team shares the library
@@ -600,7 +604,7 @@ A bot's own conversation is a **topic**. A new topic is a fresh conversation (th
 bot's scheduled tasks move along); what the bot knows carries over in its memory. A new topic starts:
 
 - when you send `/new` (or `/clear`, `/新话题`) in the panel or from a chat app — text after it goes to the
-  new topic — or click **New topic** under the composer;
+  new topic — or click **New topic** at the top right of the chat;
 - by itself before the next request, after **6 hours** of quiet, or once the conversation's prompt reached
   **128K tokens** (Settings; 0 turns either off). A big conversation is never cut while a teammate's
   answer may still be coming.

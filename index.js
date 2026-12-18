@@ -279,9 +279,22 @@ export function apply(ctx, config, deps = {}) {
   const store = createStore(dir);
   let webHost;
   const desktop = service(ctx, 'profileContext')?.name === 'desktop';
-  const local = deps.localArtifacts ?? createLocalArtifacts({ desktop, dir: join(homeDir(), 'bots'), getOrigin: () => localOrigin(webHost) });
-  const canCreate = () => !!(deps.localArtifacts || (nativeAvailable && localOrigin(webHost)));
-  ctx.effect(() => () => local.close(), 'bots: local artifacts');
+  const supported = () => !!(deps.localArtifacts || (nativeAvailable && localOrigin(webHost)));
+  const canCreate = () => supported() && settings.get().openArtifacts;
+  // A fresh lazy runtime on re-enable, with the same library and a fresh signing key.
+  let runtime;
+  let retiring = Promise.resolve();
+  const local = async () => {
+    await retiring;
+    if (!canCreate()) throw new Error('Open Artifacts is disabled or unavailable. Deliver a file instead.');
+    return runtime ??= deps.localArtifacts ?? createLocalArtifacts({ desktop, dir: join(homeDir(), 'bots'), getOrigin: () => localOrigin(webHost) });
+  };
+  function retireArtifacts() {
+    const prev = runtime;
+    runtime = null;
+    if (prev) retiring = Promise.resolve(prev.close()).catch(() => ctx.logger?.warn?.('bots: failed to close Open Artifacts'));
+    return retiring;
+  }
   // The phone port (Bots 0.24, lib/mobile.mjs): the DSH Bots app reaches the routes below there. It listens only
   // while Harness's web server is mounted (see mountRoutes).
   const mobile = createMobileGateway({ dir, version: VERSION, logger: ctx.logger, qr: qrSvg, ...(deps.mobile ?? {}) });
@@ -631,7 +644,7 @@ export function apply(ctx, config, deps = {}) {
               const roster = store.list();
               const ticket = ticketId ? tickets.get(ticketId) : undefined;
               return now
-                ? personaText(now, roster, { skillsInline, skillNames, apps: appNames, artifacts, localArtifacts: canCreate() && !router && !now.tools?.deny?.includes('write'), channels: channelNames(roster), dispatcher: routerActive() ? 'router' : 'hands-on', tickets: true, teamNames: teamNamesForPrompt(), ...projectsForPersona(ticket), ...(ticket ? { ticket } : {}) })
+                ? personaText(now, roster, { skillsInline, skillNames, apps: appNames, artifacts, localArtifacts: canCreate() && !now.tools?.deny?.includes('write'), channels: channelNames(roster), dispatcher: routerActive() ? 'router' : 'hands-on', tickets: true, teamNames: teamNamesForPrompt(), ...projectsForPersona(ticket), ...(ticket ? { ticket } : {}) })
                 : '';
             },
           }),
@@ -5168,26 +5181,45 @@ export function apply(ctx, config, deps = {}) {
     return off.length ? ` Added switched off, since at most ${MAX_SKILLS_ON} skills can be on at once: ${off.join(', ')}. To use them, remove skills it no longer needs (remove_skills) or ask the user to switch some off in Bots.` : '';
   };
 
+  const artifactTool = defineTool({
+    name: 'bots_artifact',
+    description: 'Only for explicit requests to create or revise an interactive artifact. Otherwise hand over downloadable files with present. Keep the page local. Include the returned marker verbatim in your reply or report.',
+    parameters: {
+      action: { type: 'string', enum: ['create', 'read', 'update'], required: true },
+      title: { type: 'string', description: 'Short title when creating.' },
+      id: { type: 'string', description: 'Artifact id for read or update.' },
+      base_version: { type: 'integer', description: 'For update, the latest version returned by read.' },
+      html: { type: 'string', description: 'Complete replacement HTML for create/update, with inline JS/CSS. No external dependencies.' },
+    },
+    output: { schema: anyValue, render: (_a, v) => text(v.text) },
+    execute: async (args, exec) => {
+      const { bot } = actor(exec);
+      if (!bot) throw new Error('Open Artifacts requires a Bots conversation.');
+      if (bot.tools?.deny?.includes(args.action === 'read' ? 'read' : 'write')) throw new Error('This bot does not have file access.');
+      return (await local()).run(args);
+    },
+  });
+
+  let unregisterArtifacts;
+  function syncArtifactPlugin() {
+    if (settings.get().openArtifacts && (nativeAvailable || deps.localArtifacts)) {
+      unregisterArtifacts ??= ctx.tools.register(artifactTool);
+    } else {
+      unregisterArtifacts?.();
+      unregisterArtifacts = undefined;
+      return retireArtifacts();
+    }
+  }
+  ctx.effect(() => {
+    syncArtifactPlugin();
+    return () => {
+      unregisterArtifacts?.();
+      unregisterArtifacts = undefined;
+      return retireArtifacts();
+    };
+  }, 'bots: Open Artifacts');
+
   const tools = [
-    defineTool({
-      name: 'bots_artifact',
-      description: 'Create a private interactive HTML artifact on this computer, read it or update it with version checking. Only for Bots. Include the returned marker verbatim in the reply or report. Never sends the page to an external server.',
-      parameters: {
-        action: { type: 'string', enum: ['create', 'read', 'update'], required: true },
-        title: { type: 'string', description: 'Short title when creating.' },
-        id: { type: 'string', description: 'Artifact id for read or update.' },
-        base_version: { type: 'integer', description: 'For update, the latest version returned by read.' },
-        html: { type: 'string', description: 'Complete replacement HTML for create/update, with inline JS/CSS. No external dependencies.' },
-      },
-      output: { schema: anyValue, render: (_a, v) => text(v.text) },
-      execute: async (args, exec) => {
-        const { bot, sessionId } = actor(exec);
-        if (!bot || isRouterHome(bot, sessionId)) throw new Error('Ask a worker bot to make the local artifact.');
-        if (bot.tools?.deny?.includes(args.action === 'read' ? 'read' : 'write')) throw new Error('This bot does not have file access.');
-        if (!canCreate()) throw new Error('Local artifacts are unavailable on this Host. Offer a static file instead.');
-        return local.run(args);
-      },
-    }),
     defineTool({
       name: 'bot_list',
       description: "List the user's bots: handle, name, role, team, status (of the bot's own conversation), open tasks (each works in a conversation of its own: how many are running, waiting or idle), bio, skills, apps and scheduled tasks. Use it before delegating to find the right bot.",
@@ -6522,6 +6554,7 @@ export function apply(ctx, config, deps = {}) {
       // The team's apps (Bots 0.23); each bot's `apps` are the ones it is connected to.
       apps: teamAppsView(),
       localArtifacts: canCreate(),
+      openArtifacts: { enabled: s.openArtifacts, supported: supported() },
       primaryId: store.primary()?.id ?? null,
       // Set while the dispatcher's words are still the defaults (Bots 0.26.1): the panel asks for its own language.
       deskLangs: deskLangs(),
@@ -7423,9 +7456,20 @@ export function apply(ctx, config, deps = {}) {
         delete patch.teams;
         // The dispatcher always routes (0.11): there is no mode to pick.
         delete patch.dispatcher;
+        if ('openArtifacts' in patch && typeof patch.openArtifacts !== 'boolean') return { ok: false, reason: 'openArtifacts must be a boolean' };
+        const previous = settings.get().openArtifacts;
         const saved = settings.save(patch);
+        let closing;
+        if (previous !== saved.openArtifacts) {
+          try { closing = syncArtifactPlugin(); }
+          catch (err) {
+            settings.save({ openArtifacts: previous });
+            throw err;
+          }
+        }
         settingsChanged();
-        return { ok: true, settings: saved };
+        const result = { ok: true, settings: saved };
+        return closing ? closing.then(() => result) : result;
       },
     },
     // The one-time notice that an upgraded team's dispatcher now routes: dismissed for good.
@@ -7789,7 +7833,10 @@ export function apply(ctx, config, deps = {}) {
             return;
           }
           return postJson(req, res, async ({ id }) => {
-            try { return await (id === ':example' ? local.example() : local.view(id)); }
+            try {
+              const instance = await local();
+              return await (id === ':example' ? instance.example() : instance.view(id));
+            }
             catch { return { ok: false, reason: 'local-artifact-unavailable' }; }
           }, 1024);
         },

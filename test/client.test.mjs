@@ -5698,3 +5698,55 @@ test('local artifacts: refuse a non-loopback preview grant and leave ordinary HT
   assert.equal(findAll(v.tree, (n) => n.type === 'iframe').length, 0);
   assert.match(collect(v.tree).join(' '), /Cannot open this local artifact/);
 });
+
+test('chat: Outputs and New topic belong to the header, including when only file deliveries are enabled', async () => {
+  const file = resultFile('ticket-a', '/report.md');
+  const v = await threadsChat({
+    state: { openArtifacts: { enabled: false, supported: true }, localArtifacts: false },
+    items: [{ ...oaMessage('[[artifact:ab|Demo]]'), delivered: [file] }],
+    services: resultServices(),
+  });
+  const actions = findAll(v.tree, (n) => n.props.className === 'dshb-detail-actions')[0];
+  assert.deepEqual(attrs(actions, 'data-dsh-bots-workspace'), ['chat']);
+  assert.deepEqual(attrs(actions, 'data-dsh-bots-new-topic'), ['chat']);
+  assert.equal(attrs(v.tree, 'data-dsh-bots-new-topic').length, 1);
+  assert.equal(attrs(v.tree, 'data-dsh-bots-workspace').length, 1);
+  click(actions, 'data-dsh-bots-workspace', 'chat');
+  await v.rerender();
+  assert.deepEqual(attrs(v.tree, 'data-dsh-bots-result'), [file.path]);
+  assert.deepEqual(attrs(v.tree, 'data-dsh-bots-local-create'), []);
+  assert.deepEqual(attrs(v.tree, 'data-dsh-bots-artifact'), []);
+  click(v.tree, 'data-dsh-bots-result', file.path);
+  await v.rerender();
+  assert.match(collect(v.tree).join(' '), /Document 1/);
+});
+
+test('Apps: Open Artifacts is featured once, searchable and toggled without per-bot connections', async () => {
+  const state = { openArtifacts: { enabled: true, supported: true }, localArtifacts: true };
+  const v = await threadsChat({ state });
+  const base = globalThis.fetch;
+  let changes = 0;
+  globalThis.fetch = async (url, init) => {
+    if (init?.method !== 'POST' || !String(url).endsWith('/settings')) return base(url, init);
+    const patch = JSON.parse(init.body).patch;
+    assert.deepEqual(patch, { openArtifacts: false });
+    state.openArtifacts.enabled = state.localArtifacts = false;
+    changes++;
+    return { ok: true, json: async () => ({ ok: true, settings: patch }) };
+  };
+  click(v.tree, 'data-dsh-bots-apps-entry');
+  await v.rerender();
+  const toggle = () => findAll(v.tree, (n) => n.props['data-dsh-bots-oa-toggle'])[0];
+  assert.equal(attrs(v.tree, 'data-dsh-bots-open-artifacts').length, 1);
+  assert.equal(toggle().props['aria-checked'], true);
+  click(v.tree, 'data-dsh-bots-cat', 'featured');
+  await v.rerender();
+  assert.equal(attrs(v.tree, 'data-dsh-bots-open-artifacts').length, 1);
+  findAll(v.tree, (n) => n.props['data-dsh-bots-app-search'])[0].props.onChange({ target: { value: 'Open Artifacts' } });
+  await v.rerender();
+  toggle().props.onClick();
+  await v.rerender();
+  assert.equal(changes, 1);
+  assert.equal(toggle().props['aria-checked'], false);
+  assert.ok(!v.posts.some((x) => /apps\/(save|connect)/.test(x.path)));
+});

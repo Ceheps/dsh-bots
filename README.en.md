@@ -11,7 +11,7 @@ are out, or hand out work from Feishu, Telegram, Slack or Discord.
 
 ## What it does
 
-- **Local interactive artifacts.** Ask for a calculator or a dashboard, try it beside chat, inspect versions and request a revision. No server setup or token required. See [local artifacts](docs/guide.en.md#local-interactive-artifacts).
+- **Local interactive artifacts.** Files are the default. Request an interactive calculator or dashboard and try it beside chat, inspect versions and request a revision. No server setup or token required. See [local artifacts](docs/guide.en.md#local-interactive-artifacts).
 - **Hire a whole team in one click.** Four templates (one-person company, software squad, content studio, research
   desk) come with personas, skills, apps and scheduled tasks set up; you can also build your own team. Each team has a
   lead, and one dispatcher serves them all.

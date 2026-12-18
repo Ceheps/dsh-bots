@@ -731,6 +731,21 @@ select.dshb-input{padding-right:6px}
 .dshb-groupedit{flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;margin-left:2px;border:none;border-radius:6px;background:transparent;color:${C.faint};cursor:pointer;opacity:0;transition:opacity .1s}
 .dshb-grouprow:hover .dshb-groupedit,.dshb-groupedit:focus-visible{opacity:1}
 .dshb-groupedit:hover{background:${C.hover};color:${C.primary}}
+.dshb-detail-header{padding:18px 24px 0;min-width:0;container:dshb-heading / inline-size}
+.dshb-detail-heading,.dshb-detail-actions{display:flex;align-items:center;gap:14px}
+.dshb-detail-actions{margin-left:auto;position:relative;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.dshb-detail-actions .dshb-results-toggle{height:30px;box-sizing:border-box;padding-inline:11px}
+.dshb-detail-header>nav{overflow-x:auto;scrollbar-width:thin}
+.dshb-detail-header .dshb-tab{white-space:nowrap;flex:none}
+@container dshb-heading (max-width:670px){
+  .dshb-detail-actions :is([data-dsh-bots-open],[data-dsh-bots-primary])>span{display:none}
+  .dshb-detail-actions :is([data-dsh-bots-open],[data-dsh-bots-primary]){width:30px;padding:0}
+}
+@container dshb-heading (max-width:488px){
+  .dshb-detail-heading{flex-wrap:wrap;gap:9px}
+  .dshb-detail-actions{flex-basis:100%}
+  .dshb-detail-header .dshb-tab{margin-right:12px}
+}
 .dshb-tab{position:relative;height:38px;padding:0 2px;margin-right:18px;border:none;background:transparent;color:${C.muted};font:inherit;font-size:${SMALL};font-weight:600;cursor:pointer}
 .dshb-tab:hover{color:${C.primary}}
 .dshb-tab[data-active=true]{color:${C.primary}}
@@ -2156,7 +2171,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       // The files it handed over (Bots 0.22); ones no bot_reply sent to a topic of the turn show here, marked so.
       const handed = deliveredOf(m);
       const localPages = onArtifact ? localLinks(m.text) : [];
-      const replyText = localPages.length ? str(m.text).replace(LOCAL_MARKER, '').trim() : m.text;
+      const replyText = localPages.length ? str(m.text).replace(LOCAL_MARKER, '').trim()
+        : str(m.text).replace(LOCAL_MARKER, (_, id, title) => t('oaSaved', { title }));
       const unsent = m.notSent === true && !choices.length && handed.length > 0;
       // A teammate answering you itself, in this chat (the bot that did a task): its own face and name, the task.
       const worker = m.kind === 'reply' && m.from !== botId && from.kind === 'bot' && Boolean(ticketId);
@@ -3230,7 +3246,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       return chat ? h(React.Fragment, null, h(ComposerLinkPreview, { t, text }), box) : box;
     }
 
-    function ChatTab({ t, bot, env, toast }) {
+    function ChatTab({ t, bot, env, toast, renderHeader }) {
       const { items: listed, threads, failed, reload } = useMessages(bot.id);
       const draftRef = useRef(null);
       // Messages sent from here: shown at once (queued), then the Host's own copy; a failed one stays to be sent again.
@@ -3337,7 +3353,11 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         void sendText(body, to, '', '', imgs, files).then(() => thread.stick());
       };
       const fold = { index, onOpen: openThread };
-      return h(
+      const actions = h(React.Fragment, null,
+        outputs.button(t),
+        h(Btn, { icon: Icon.plus(14), title: t('newTopicHint'), 'aria-label': t('newTopic'), disabled: running || topicBusy || !bot.sessionId,
+          onClick: startTopic, 'data-dsh-bots-new-topic': 'chat' }, t('newTopic')));
+      const content = h(
         'div',
         { className: 'dshb-chatwrap', 'data-dsh-bots-chat': bot.id, 'data-thread-open': open || undefined },
         h(
@@ -3386,12 +3406,9 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
               h(
                 'div',
                 { style: { display: 'flex', alignItems: 'center', gap: 6, marginTop: 7, fontSize: TINY, color: C.faint, flexWrap: 'wrap' } },
-                outputs.button(t),
                 h('span', null, t('composerHint')),
                 h('span', { style: { flex: 1 } }),
                 bot.topic ? h('span', { 'data-dsh-bots-topic': true, title: t('topicNow', { when: fmtAgo(t, bot.topic.startedAt), n: bot.topic.tasks, ctx: fmtNum(bot.topic.context) }) }, t('topicShort', { n: bot.topic.tasks, ctx: fmtNum(bot.topic.context) })) : null,
-                h('button', { type: 'button', className: 'dshb-link', title: t('newTopicHint'), disabled: running || topicBusy || !bot.sessionId, onClick: startTopic, 'data-dsh-bots-new-topic': 'chat', style: { fontSize: TINY, display: 'inline-flex', alignItems: 'center', gap: 4, opacity: running || !bot.sessionId ? 0.5 : 1 } }, Icon.plus(11), t('newTopic')),
-                env.canOpen() ? h('span', { style: { color: C.faint } }, '·') : null,
                 env.canOpen() ? h('button', { type: 'button', className: 'dshb-link', style: { fontSize: TINY, display: 'inline-flex', alignItems: 'center', gap: 4 }, onClick: () => env.openBot(bot) }, Icon.open(11), t('fullTranscript')) : null,
               ),
             ),
@@ -3416,6 +3433,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             })
           : null,
       );
+      return h(React.Fragment, null, renderHeader(actions), content);
     }
 
     /**
@@ -8393,7 +8411,38 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
      * kinds the team has (a card says so; another one of a kind can still be added, with its own key).
      * `images`: props of the Images card, whose Add is a bot's (its drawing ability), or null.
      */
-    function AppGallery({ t, lang, catalog, added, busy, onAdd, installs, images: imagesProps, head }) {
+    // This plugin belongs to the whole installation, not a bot's connection list.
+    function OpenArtifactsCard({ t, plugin, manage }) {
+      const [saving, setSaving] = useState(false);
+      const [failed, setFailed] = useState(false);
+      const toggle = async (on) => {
+        if (saving) return;
+        setSaving(true);
+        setFailed(false);
+        try {
+          const result = await postJson('settings', { patch: { openArtifacts: on } });
+          if (!result?.ok || result.settings?.openArtifacts !== on) return setFailed(true);
+          tookSettings(result.settings);
+          // A poll started before the change may still carry the old state.
+          if (store.inflight) await store.inflight;
+          await refreshState();
+        } finally { setSaving(false); }
+      };
+      const status = !plugin.supported ? 'oaUnavailable' : plugin.enabled ? 'oaEnabled' : 'oaDisabled';
+      return h('div', { className: 'dshb-card', 'data-dsh-bots-open-artifacts': true,
+        style: { display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px', background: `linear-gradient(135deg, ${tint('#0d9488', 10)}, ${C.layer1} 60%)`, borderColor: tint('#0d9488', 32) } },
+        h('span', { className: 'dshb-result-icon', 'data-kind': 'image', style: { width: 46, height: 46, borderRadius: 12 } }, Icon.layers(24)),
+        h('div', { style: { flex: 1, minWidth: 0 } },
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 } },
+            h('b', { style: { fontSize: 14.5 } }, 'Open Artifacts'),
+            h(Badge, { color: C.label }, t('oaGlobal')),
+            h(Badge, { color: plugin.enabled && plugin.supported ? C.ok : C.muted }, t(status))),
+          h('div', { style: { fontSize: SMALL, color: C.muted, marginTop: 4, lineHeight: 1.55 } }, t(!plugin.supported ? 'oaUnsupportedHint' : 'oaPolicy')),
+          failed ? h('div', { role: 'alert', style: { color: C.error, fontSize: SMALL } }, t('actionFailed')) : null),
+        manage ? h(Switch, { 'data-dsh-bots-oa-toggle': true, title: t('oaSwitch'), disabled: saving || !plugin.supported, on: plugin.enabled && plugin.supported, onChange: toggle }) : null);
+    }
+
+    function AppGallery({ t, lang, catalog, added, busy, onAdd, installs, images: imagesProps, head, manage = false }) {
       const s = useStore();
       const entries = Array.isArray(catalog?.templates) ? catalog.templates : [];
       // Harness's own Computer Use: its state is the Host's, read whenever the library shows.
@@ -8415,6 +8464,8 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const axEntry = entries.find((e) => e.id === 'open-computer-use');
       const rest = (list) => list.filter((e) => e !== axEntry);
       const axCard = axEntry ? h(AxlineCard, { t, lang, entry: axEntry, ocu: catalog?.axline, added: added.has(axEntry.id), busy, installing: installs.installing, onAdd: () => onAdd(axEntry), onInstall: installs.installAxline, onRecheck: () => void loadCatalog(true) }) : null;
+      const oa = s.state?.openArtifacts;
+      const oaCard = oa ? h(OpenArtifactsCard, { t, plugin: oa, manage }) : null;
       const cuCard = cu ? h(ComputerUseCard, { t, lang, cu, busy: installs.cuBusy, onEnable: installs.enableComputerUse, onAsk: installs.askPermission, onRecheck: () => void loadComputerUse(true) }) : null;
       const imagesCard = images ? h(ImagesCard, { t, lang, images, busy, installing: installs.imagesInstalling, onInstall: installs.installImages, onRecheck: () => void loadCatalog(true), ...(imagesProps ?? {}) }) : null;
       const column = (...children) => h('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } }, ...children);
@@ -8422,16 +8473,18 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       if (entries.length === 0) gallery = h('div', { style: { fontSize: SMALL, color: C.faint } }, catalog ? t('noTemplates') : t('loading'));
       else if (needle) {
         const found = rest(entries.filter(matches));
-        const plugins = [cu && matches({ ...cu, serverName: `${cu.package} ${cu.helper}` }) ? cuCard : null, axEntry && matches({ ...axEntry, serverName: `${axEntry.serverName} ocu open computer use` }) ? axCard : null, images && matches({ ...images, serverName: images.package }) ? imagesCard : null].filter(Boolean);
+        const oaMatch = oa && ('open artifacts open agent artifacts oaa 作品 交互 本机 ' + t('oaPolicy')).toLowerCase().includes(needle);
+        const plugins = [oaMatch ? oaCard : null, cu && matches({ ...cu, serverName: `${cu.package} ${cu.helper}` }) ? cuCard : null, axEntry && matches({ ...axEntry, serverName: `${axEntry.serverName} ocu open computer use` }) ? axCard : null, images && matches({ ...images, serverName: images.package }) ? imagesCard : null].filter(Boolean);
         if (plugins.length) gallery = column(...plugins, found.length ? grid(found) : null);
         else gallery = found.length ? grid(found) : h('div', { style: { fontSize: SMALL, color: C.faint, padding: '16px 0' } }, t('noAppMatch', { q: q.trim() }));
-      } else if (cat === 'featured') gallery = column(cuCard, axCard, imagesCard, grid(rest(entries.filter((e) => e.featured))));
-      else if (cat !== 'all') gallery = column(cu && cat === cu.category ? cuCard : null, axEntry && cat === axEntry.category ? axCard : null, images && cat === images.category ? imagesCard : null, grid(rest(entries.filter((e) => e.category === cat))));
+      } else if (cat === 'featured') gallery = column(cuCard, axCard, oaCard, imagesCard, grid(rest(entries.filter((e) => e.featured))));
+      else if (cat !== 'all') gallery = column(cu && cat === cu.category ? cuCard : null, axEntry && cat === axEntry.category ? axCard : null, cat === 'work' ? oaCard : null, images && cat === images.category ? imagesCard : null, grid(rest(entries.filter((e) => e.category === cat))));
       else
         gallery = column(
           subhead(t('featured')),
           cuCard,
           axCard,
+          oaCard,
           imagesCard,
           grid(rest(entries.filter((e) => e.featured))),
           categories
@@ -8540,6 +8593,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
                 t,
                 lang,
                 catalog,
+                manage: true,
                 added: new Set(apps.map((a) => a.template)),
                 busy: dialogs.busy,
                 onAdd: (e) => dialogs.add(e, []),
@@ -9259,16 +9313,12 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       else if (tab === 'schedules') body = h(SchedulesTab, { key: bot.id, t, bot, toast, catalog });
       else if (tab === 'connections' || tab === 'apps') body = h(ConnectionsTab, { key: bot.id, t, bot, toast, catalog, bots: bots ?? [bot], onOpenApps });
       else if (tab === 'memory') body = h(MemoryTab, { key: bot.id, t, bot, env, toast, onSettings });
-      else body = h(ChatTab, { key: bot.id, t, bot, env, toast });
-      return h(
-        'div',
-        { 'data-dsh-bots-detail': bot.id, style: { display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0 } },
-        h(
+      const renderHeader = (chatActions) => h(
           'header',
-          { style: { padding: '18px 24px 0', borderBottom: `1px solid ${C.border1}` } },
+          { className: 'dshb-detail-header', style: { borderBottom: `1px solid ${C.border1}` } },
           h(
             'div',
-            { style: { display: 'flex', alignItems: 'center', gap: 14 } },
+            { className: 'dshb-detail-heading' },
             h(Avatar, { avatar: bot.avatar, name: bot.name || bot.handle, size: 56, status, ring: isPrimary, pending: liveBot(bot).avatarPending, title: liveBot(bot).avatarPending ? t('avatarDrawing') : t(`status_${status}`) }),
             h(
               'div',
@@ -9293,9 +9343,10 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             ),
             h(
               'div',
-              { style: { display: 'flex', alignItems: 'center', gap: 6, flex: 'none', position: 'relative' } },
-              env.canOpen() ? h(Btn, { icon: Icon.chat(14), disabled: opening, onClick: open, 'data-dsh-bots-open': bot.id }, t('openConversation')) : null,
-              isPrimary ? null : h(Btn, { icon: Icon.crown(12), onClick: () => void makePrimary(), 'data-dsh-bots-primary': bot.id }, t('setDispatcher')),
+              { className: 'dshb-detail-actions' },
+              chatActions,
+              env.canOpen() ? h(Btn, { icon: Icon.chat(14), title: t('openConversation'), disabled: opening, onClick: open, 'data-dsh-bots-open': bot.id }, h('span', null, t('openConversation'))) : null,
+              isPrimary ? null : h(Btn, { icon: Icon.crown(12), title: t('setDispatcher'), onClick: () => void makePrimary(), 'data-dsh-bots-primary': bot.id }, h('span', null, t('setDispatcher'))),
               h(Btn, { kind: 'ghost', icon: Icon.dots(16), title: t('more'), onClick: () => setMenu((v) => !v) }),
               menu
                 ? h(Menu, {
@@ -9321,8 +9372,12 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
               ),
             ),
           ),
-        ),
-        body,
+        );
+      return h(
+        'div',
+        { 'data-dsh-bots-detail': bot.id, style: { display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0 } },
+        body ? renderHeader(null) : null,
+        body ?? h(ChatTab, { key: bot.id, t, bot, env, toast, renderHeader }),
         confirm
           ? h(Confirm, {
               t,
@@ -11281,6 +11336,9 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
       const current = bots.find((b) => b.id === selected) ?? bots.find((b) => b.id === primaryId) ?? bots[0] ?? null;
       const shownView = view ?? (s.state && bots.length <= 1 && !bots.some((b) => b.team) ? 'hero' : 'bot');
       useEffect(() => setPreview(null), [shownView, current?.id, tab, ticketId, needId]);
+      useEffect(() => {
+        if (!s.state?.localArtifacts) setPreview((p) => p?.page?.local ? null : p);
+      }, [s.state?.localArtifacts]);
       /** Start hiring: straight away on an empty roster or from the details, else confirm. */
       const startHire = (team, fromDetail = false) => {
         setDetail(null);
@@ -11416,7 +11474,7 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
             : null,
           h('div', { className: 'dshb-preview-layout' },
             h('div', { className: 'dshb-preview-main' }, main),
-            preview?.page ? (preview.page.local || oaaOrigin(preview.page.url) ? h(preview.page.local ? LocalArtifact : ArtifactView, {
+            preview?.page ? ((preview.page.local ? s.state?.localArtifacts : oaaOrigin(preview.page.url)) ? h(preview.page.local ? LocalArtifact : ArtifactView, {
               key: preview.page.url, t, page: preview.page, composer: preview.composer, target: preview.target, notify: showToast,
               onBack: () => setPreview({ ...preview, page: null }), onClose: () => setPreview(null),
             }) : null) : preview && (workspaceFiles || (s.state?.localArtifacts || preview.pages.length) && !preview.path) ? h(FilePreview, { key: JSON.stringify([preview.target, preview.f.sessionId, preview.path, preview.f.seq, preview.f.index]), t, files: workspaceFiles, preview, onSelect: setPreview, onClose: () => setPreview(null), env: env2 }) : null,
@@ -11879,6 +11937,14 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         oaHistoryError: 'Version history unavailable. Check sign-in, access and allowed origins.',
         oaTry: 'Try example',
         oaExample: 'Weekend trip budget',
+        oaGlobal: 'System plugin · All bots',
+        oaEnabled: 'On',
+        oaDisabled: 'Off',
+        oaUnavailable: 'Unavailable',
+        oaSwitch: 'Enable Open Artifacts for all bots',
+        oaPolicy: 'Deliver downloadable files by default. Create local interactive artifacts only on explicit request. Turning this off keeps saved work.',
+        oaUnsupportedHint: 'Local artifacts need a local DSH host with native module support. You can still receive files.',
+        oaSaved: 'Saved artifact “{title}”',
         oaLocal: 'Local artifact',
         oaLocalNew: 'Create interactive artifact',
         oaLocalCreate: 'Create an interactive artifact on this computer. Keep it local and return its card here.\n',
@@ -13233,6 +13299,14 @@ button.dshb-qline-light:hover{color:inherit;opacity:1}
         oaHistoryError: '无法读取版本记录，请检查登录、权限和允许的来源。',
         oaTry: '试用示例',
         oaExample: '周末旅行预算',
+        oaGlobal: '系统插件 · 所有 Bot',
+        oaEnabled: '已开启',
+        oaDisabled: '已关闭',
+        oaUnavailable: '当前环境不可用',
+        oaSwitch: '为所有 Bot 启用 Open Artifacts',
+        oaPolicy: '默认交付可下载的文件。只有明确要求时才制作本机交互作品。关闭后保留已有作品。',
+        oaUnsupportedHint: '本机交互作品需要支持原生模块的本地 DSH。普通文件交付不受影响。',
+        oaSaved: '已保存作品「{title}」',
         oaLocal: '本机交互作品',
         oaLocalNew: '创建交互作品',
         oaLocalCreate: '请在本机创建一个交互作品，完成后把作品卡片发回这里。\n',

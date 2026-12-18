@@ -359,9 +359,13 @@ the dispatcher only); the other bots keep them.
 
 ### Built-in local engine
 
-A local Web Host with the native package exposes `state.localArtifacts`. The `bots_artifact` tool supports
+`state.openArtifacts` separates the saved `enabled` preference from platform support (`supported`).
+`state.localArtifacts` is true only when both are true. POST `settings` with `{ "patch": { "openArtifacts": false } }`
+to unregister the tool, stop the local viewer and retain the data. Re-enabling does not need a restart.
+This built-in plugin is shared across all bots and never consumes a connection slot. The default
+delivery policy is ordinary downloadable files; interactive artifacts require an explicit request. The `bots_artifact` tool supports
 `create(title, html)`, `read(id)` and `update(id, base_version, html)`. Calls require a Bot session and the
-corresponding file permission. A routing dispatcher hands off the work. A reply or report carries the returned
+corresponding file permission. Dispatchers can also use it for explicit artifact requests. A reply or report carries the returned
 `[[artifact:id|title]]` marker. An outdated base version fails without overwriting the latest version.
 
 The optional `@open-agent-artifacts/server` dependency supplies the engine and bundled UI. It binds to a random
@@ -1367,6 +1371,7 @@ channel's first paired person when `scheduleReplies` is on ([Where replies go](#
 
 ```ts
 Settings = {
+  openArtifacts: boolean,              // defaults to true, including upgrades
   topics: { idleHours, maxContextK },
   memory: { auto, model, dream, dreamTime },
   display: { botMessages: 'line' | 'short' | 'full' },   // how the panel shows messages between bots: one line each;

@@ -1628,16 +1628,18 @@ test('Open Agent Artifacts: normalize the trusted origin, isolate the agent toke
   assert.equal(mcpConfigOf(api.library.get(app.id)).url, 'http://127.0.0.1:8848/mcp');
 });
 
-test('local artifact tool runs without an app for a worker, never for the dispatcher, a restricted bot or an ordinary session', async () => {
+test('Open Artifacts is system-wide, respects file access, and unregisters immediately when disabled', async () => {
   const before = process.env.DSH_HOME;
   process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'bots-oa-'));
   const hh = fakeHarness();
   const calls = [];
+  let closed = 0;
   try {
     const installed = apply(hh.ctx, {}, { localArtifacts: {
       async run(args) { calls.push(args); return { text: 'ok' }; },
-      close() {},
+      close() { closed++; },
     } });
+    assert.deepEqual(installed.state().openArtifacts, { enabled: true, supported: true });
     assert.equal(installed.state().localArtifacts, true);
     assert.equal(installed.state().apps.length, 0);
     const atlas = installed.store.find('atlas');
@@ -1646,11 +1648,34 @@ test('local artifact tool runs without an app for a worker, never for the dispat
     const open = async (bot) => (await installed.routes.open.post({ id: bot.id })).sessionId;
     const args = { action: 'create', title: 'Card', html: '<p>Hello</p>' };
     const run = (sid) => hh.tools_call('bots_artifact', args, sid);
-    await assert.rejects(run('unrelated'), /worker/);
-    await assert.rejects(run(await open(atlas)), /worker/);
+    await assert.rejects(run('unrelated'), /Bots conversation/);
+    const sid = await open(atlas);
+    await run(sid);
     await assert.rejects(run(await open(denied)), /file access/);
     await run(await open(editor));
-    assert.deepEqual(calls, [args]);
+    assert.deepEqual(calls, [args, args]);
+    const persona = () => hh.agentsById.get(sid).sections.get('bots:persona').text();
+    assert.match(persona(), /only when the user explicitly asks/);
+    const cached = hh.tools.get('bots_artifact');
+    const toggle = (value) => installed.routes.settings.post({ patch: { openArtifacts: value } });
+    assert.equal((await toggle('no')).ok, false);
+    await toggle(false);
+    assert.equal(closed, 1);
+    assert.equal(hh.tools.has('bots_artifact'), false);
+    assert.equal(installed.state().localArtifacts, false);
+    assert.match(persona(), /Default to downloadable files/);
+    assert.doesNotMatch(persona(), /bots_artifact/);
+    await assert.rejects(cached.execute(args, { agent: { session: { id: sid } } }), /disabled/);
+    const other = fakeHarness();
+    const restarted = apply(other.ctx, {}, { localArtifacts: { close() {} } });
+    assert.equal(restarted.state().openArtifacts.enabled, false);
+    assert.equal(other.tools.has('bots_artifact'), false);
+    for (const dispose of other.effects) dispose?.();
+    await toggle(true);
+    assert.equal(hh.tools.has('bots_artifact'), true);
+    await run(sid);
+    assert.equal(calls.length, 3);
+    assert.equal(installed.state().apps.length, 0);
     assert.equal(installed.routes['local-artifacts/view'], undefined, 'never register grants in the shared mobile route table');
   } finally {
     for (const dispose of hh.effects) dispose?.();
