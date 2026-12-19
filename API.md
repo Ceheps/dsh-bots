@@ -341,9 +341,16 @@ workflows), `schedule`, `ask`, `deliver`, `plugins`. An ability is off when all 
 `bot.tools.deny`; toggling one writes the deny list and keeps unrelated denies. The raw tool list is an "Advanced"
 disclosure.
 
+`code` covers both shell tools Harness uses: `bash` and `pwsh` (Windows). New bots and later ability toggles use the
+new list. A bot's `tools.deny` is a saved list of concrete tool names and upgrades do not rewrite it: an existing
+Windows bot that had `code` off before `pwsh` was added still allows `pwsh` until you turn **Run commands & code**
+off again, or add `pwsh` in its Advanced tool settings. This is deliberate so a migration cannot undo individually
+denied or allowed tools. For the CLI-agent integrations (Claude Code, Antigravity), the bot's command ability is
+counted as on while either `bash` or `pwsh` is still available.
+
 **Router mode** (the dispatcher with at least one teammate) denies the dispatcher's home `catalog.routerDeny`
-(`ROUTER_DENY` in `lib/prompt.mjs`): the `code` ability (`bash`, `job_list`, `job_output`, `job_kill`,
-`load_workspace_dependencies`), `write`, `edit`, the `delegate`, `images`, `office`, `web` and `ask` abilities, `pwsh`,
+(`ROUTER_DENY` in `lib/prompt.mjs`): the `code` ability (`bash`, `pwsh`, `job_list`, `job_output`, `job_kill`,
+`load_workspace_dependencies`), `write`, `edit`, the `delegate`, `images`, `office`, `web` and `ask` abilities,
 the terminals (`terminal_open`, `terminal_send`, `terminal_read`, `terminal_signal`, `terminal_close`,
 `terminal_list`), `apply_patch` and `str_replace_editor`. It keeps `read`, `read_image`, `glob`, `grep` and `skill`.
 `Bot.tools.routerAllow` lists tools it keeps anyway (**Turn back on** under its Abilities). A router home also gets a

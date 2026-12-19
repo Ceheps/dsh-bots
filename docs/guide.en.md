@@ -489,6 +489,11 @@ A bot works in ordinary Harness conversations, so everything Harness can do, a b
   **Use with care**), which you turn on when it needs it. In a team of more than one bot, the dispatcher has no Harness sub-agents or
   workflows: work in parallel goes to teammates, so the panel shows it as their tasks (even when a skill says to start
   sub-agents). The other bots keep them.
+  - **Windows upgrade note**: if an existing Windows bot had **Run commands & code** turned off before this version,
+    its saved deny list has no `pwsh`. The upgrade does not rewrite existing bots' deny lists, so it cannot undo
+    individual tool choices made under **Advanced**. Turn **Run commands & code** off again on that bot's
+    Profile → Abilities tab, or add `pwsh` under Advanced; new bots and bots whose ability was toggled after the
+    upgrade are unaffected.
 - **Skills**:
   - **Add from Harness**: pick from the skills you already installed (`~/.agents/skills`,
     `~/.dsh/skills`, …); referenced, not copied, so they stay up to date;
@@ -573,7 +578,8 @@ model's thinking levels when it has them. Besides the models Harness already has
   - It works as its own agent, with its own system prompt and its own tools for files, commands and the web,
     under its own permission rules (each program's auto mode: safe actions run, what would need a person is
     refused), **not Harness's sandbox and approvals**. An ability the bot has turned off (files, commands,
-    web, sub-agents) is turned off in the program too.
+    web, sub-agents) is turned off in the program too. Commands count as on while either `bash` or `pwsh` is
+    still available to the bot.
   - Bots adds two things: the bot's instructions, appended to the program's system prompt; and the Harness
     tools the program has no equivalent of (messaging other bots, tasks, memory, handing over files, asking
     you, connected apps), offered as one local MCP server. A call to one of them is run by Harness, so it is

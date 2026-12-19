@@ -120,6 +120,24 @@ test('the host offers the tools a CLI lacks, and keeps an ability the bot has of
   assert.doesNotMatch(hostPreamble(cliAgent('antigravity'), 0), /MCP server/);
 });
 
+test('a CLI bot with only pwsh still has the code ability on Windows', () => {
+  const tools = ['pwsh', 'read', 'write', 'edit', 'bot_reply', 'present', 'ask_user_question'].map(tool);
+  // pwsh is the CLI's own shell, so it is not bridged; the HOST's tools still are.
+  assert.deepEqual(bridgedTools(tools).map((t) => t.name), ['bot_reply', 'present', 'ask_user_question']);
+  const can = allowedAbilities(tools);
+  assert.deepEqual(can, { read: true, write: true, code: true, web: false, delegate: false });
+  // Claude Code must not disable its own PowerShell while the bot's code ability is on.
+  const args = claudeArgs({ model: 'opus', tools });
+  const off = args.includes('--disallowedTools') ? args[args.indexOf('--disallowedTools') + 1].split(',') : [];
+  assert.ok(!off.includes('Bash') && !off.includes('PowerShell'));
+  // Antigravity gets auto approval when both its code and write abilities are on.
+  assert.equal(acpMode(can), 'auto');
+  // Without either shell the code ability is off for both CLI integrations.
+  const noShell = ['read', 'write', 'edit', 'job_list'].map(tool);
+  assert.equal(allowedAbilities(noShell).code, false);
+  assert.equal(acpMode(allowedAbilities(noShell)), 'accept-edits');
+});
+
 test('Antigravity reviews its own tools; what it would ask a person is refused, host tools pass', () => {
   const all = { read: true, write: true, code: true, web: true, delegate: true };
   assert.equal(acpMode(all), 'auto');

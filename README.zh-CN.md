@@ -14,4 +14,6 @@
 
 调度员怎么查任务此刻是否真的在运行，同样见[任务](docs/guide.md#任务分派出去的工作各有各的会话)。
 
+Windows 上「运行命令与代码」现在同时覆盖 `bash` 与 `pwsh`；从旧版升级、之前关闭过该能力的 bot 需要重新关闭一次（或手动拒绝 `pwsh`），见[能力](docs/guide.md#充分利用-harness-已有的能力)。
+
 The Chinese version is now [README.md](README.md); the English one is [README.en.md](README.en.md).

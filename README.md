@@ -108,3 +108,5 @@ https://raw.githubusercontent.com/kadaliao/dsh-plugins/main/marketplace.json
 - [手机 App](https://github.com/kadaliao/dsh-bots/blob/main/docs/guide.md#在手机上用-bots) · [飞书、Telegram、Slack、Discord](https://github.com/kadaliao/dsh-bots/blob/main/docs/guide.md#在飞书telegramslack-或-discord-里给团队发消息) · [GitHub issue](https://github.com/kadaliao/dsh-bots/blob/main/docs/guide.md#从-github-issue-派活)
 - [原理](https://github.com/kadaliao/dsh-bots/blob/main/docs/guide.md#原理) · [存储与外发](https://github.com/kadaliao/dsh-bots/blob/main/docs/guide.md#存储与外发) · [限制](https://github.com/kadaliao/dsh-bots/blob/main/docs/guide.md#限制)
 - [bot 工具的参数（API.md）](https://github.com/kadaliao/dsh-bots/blob/main/API.md) · [更新日志](https://github.com/kadaliao/dsh-bots/blob/main/CHANGELOG.md)
+
+> **从旧版升级的 Windows bot**：如果升级前关闭了「运行命令与代码」，请在它的「资料 → 能力」里重新关闭一次（或在高级设置里拒绝 `pwsh`）；已有 bot 的拒绝列表不会被自动改写，以免覆盖你单独设置的工具权限。详见[能力与升级说明](https://github.com/kadaliao/dsh-bots/blob/main/docs/guide.md#充分利用-harness-已有的能力)。
